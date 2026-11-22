@@ -16,7 +16,7 @@ import sys
 from collections.abc import Callable
 from typing import Never, Protocol, final
 
-from .context import Reference
+from .context import Reference, TagBinding
 from .core import Effect, sync
 
 
@@ -61,6 +61,9 @@ class Console(Reference[ConsoleService], key="effect/Console"):  # internal/effe
         return LIVE_CONSOLE
 
 
+class ConsoleBinding(TagBinding[ConsoleService, Console]): ...
+
+
 def console_with[A, E, R](f: Callable[[ConsoleService], Effect[A, E, R]]) -> Effect[A, E, R]:
     """Run ``f`` with the fiber's Console (Console.ts consoleWith)."""
     return Console().use().flat_map(f)
@@ -89,6 +92,7 @@ def debug(*args: object) -> Effect[None, Never, Never]:
 __all__ = [
     "LIVE_CONSOLE",
     "Console",
+    "ConsoleBinding",
     "ConsoleService",
     "console_with",
     "debug",

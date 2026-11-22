@@ -15,8 +15,9 @@
    ExtResume, Interrupt and Drive (a dispatcher task) carry no `cur = "none"` guard.
 
    Two fibers. P (the root, started at once) forks C with default or inherited mask, yields,
-   explicitly enables interruption, parks, and ends while C may still run. C yields, parks,
-   explicitly enables interruption, masks, parks inside the mask, and unmasks. Both regain
+   explicitly enables interruption, runs Sync, parks, and ends while C may still run. C yields, parks,
+   explicitly enables interruption, masks, runs Sync, parks inside the mask, unmasks, and runs
+   Sync again. Both regain
    interruption before finishing: K7 does not cover permanently masked completion. An
    interrupter interrupts P once. Async completions arrive at any point, late ones included. *)
 EXTENDS Naturals, Sequences, FiniteSets
@@ -26,8 +27,8 @@ CONSTANTS Break, WakeBudget
 
 Fibers == {"P", "C"}
 Prog == [f \in Fibers |->
-           IF f = "P" THEN <<"fork", "yield", "enable", "park">>
-           ELSE <<"yield", "park", "enable", "mask", "park", "unmask">>]
+           IF f = "P" THEN <<"fork", "yield", "enable", "sync", "park">>
+           ELSE <<"yield", "park", "enable", "mask", "sync", "park", "unmask", "sync">>]
 End(f) == Len(Prog[f]) + 1
 WAIT == 99  \* pc and park id while P is parked on _await_all in Fiber._done
 
@@ -87,7 +88,7 @@ Fresh(r, node) == [r EXCEPT !.pid = @ + 1000, !.pdone = FALSE, !.parked = TRUE,
                             !.wakes = 0, !.node = "none",
                             !.drv = Append(@, <<"d", r.pid + 1000, node>>)]
 
-Masked(f) == ~fb[f].intr \/ (f = "C" /\ fb[f].pc \in {5, 6})
+Masked(f) == ~fb[f].intr \/ (f = "C" /\ fb[f].pc \in {5, 6, 7})
 \* Keep the explicit-mask interval independent of intr; also check inherited startup masks.
 
 \* Fiber.interrupt_unsafe: deferred while running or masked, otherwise _interrupt_now at once
@@ -234,6 +235,15 @@ Eval(f) ==
                                   !["C"] = [@ EXCEPT !.drv = Append(@, <<"start", 0>>),
                                      !.intr = IF inherit THEN r.intr ELSE TRUE]]
               /\ UNCHANGED <<cur, stk, obs, sent, selfUsed>>
+     ELSE IF ins = "sync" THEN
+        \E self \in (IF selfUsed THEN {FALSE} ELSE BOOLEAN) :
+          LET r1 == IF self THEN IntUnsafe(r, TRUE).rec ELSE r
+              deliver == r1.dfr /\ (r1.intr \/ Break = "no_inline_mask_check")
+          IN /\ fb' = [fb EXCEPT ![f] = [r1 EXCEPT !.pc = @ + 1,
+                                              !.node = IF deliver THEN "int" ELSE "ok",
+                                              !.dfr = IF deliver THEN FALSE ELSE r1.dfr]]
+             /\ selfUsed' = (selfUsed \/ self)
+             /\ UNCHANGED <<cur, stk, started, obs, sent>>
      ELSE IF ins = "mask" THEN
         /\ fb' = [fb EXCEPT ![f] = [r EXCEPT !.pc = @ + 1, !.node = "ok", !.intr = FALSE]]
         /\ UNCHANGED <<cur, stk, started, obs, sent, selfUsed>>

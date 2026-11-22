@@ -1,0 +1,1107 @@
+{
+ "config": {
+  "repetitions": 5,
+  "scale": "default",
+  "timeout_s": 60.0,
+  "warmup": 2,
+  "workloads": [
+   {
+    "category": "success",
+    "expected": {
+     "steps": 20000
+    },
+    "latency": false,
+    "name": "sync_map_chain",
+    "ops": 20000,
+    "sizes": {
+     "steps": 20000
+    },
+    "timing": "await run_exit(program), chain built inside",
+    "unit": "map step"
+   },
+   {
+    "category": "success",
+    "expected": {
+     "steps": 20000
+    },
+    "latency": false,
+    "name": "sync_flat_map_chain",
+    "ops": 20000,
+    "sizes": {
+     "steps": 20000
+    },
+    "timing": "await run_exit(program), chain built inside",
+    "unit": "flat_map step"
+   },
+   {
+    "category": "success",
+    "expected": {
+     "yields": 20000
+    },
+    "latency": false,
+    "name": "gen_loop",
+    "ops": 20000,
+    "sizes": {
+     "yields": 20000
+    },
+    "timing": "await run_exit(program)",
+    "unit": "yield from succeed"
+   },
+   {
+    "category": "success",
+    "expected": {
+     "wakes": 2000
+    },
+    "latency": false,
+    "name": "async_wake_chain",
+    "ops": 2000,
+    "sizes": {
+     "wakes": 2000
+    },
+    "timing": "await run_exit(program)",
+    "unit": "async_ park + loop wake"
+   },
+   {
+    "category": "success",
+    "expected": {
+     "wakes": 2000
+    },
+    "latency": false,
+    "name": "deferred_wake_chain",
+    "ops": 2000,
+    "sizes": {
+     "fibers": 2000
+    },
+    "timing": "await run_exit(program)",
+    "unit": "parked fiber woken by Deferred"
+   },
+   {
+    "category": "success",
+    "expected": {
+     "joined": 2000
+    },
+    "latency": false,
+    "name": "fork_join",
+    "ops": 2000,
+    "sizes": {
+     "fibers": 2000
+    },
+    "timing": "await run_exit(program)",
+    "unit": "fork + join"
+   },
+   {
+    "category": "success",
+    "expected": {
+     "finalized": 2000,
+     "interrupted": 2000
+    },
+    "latency": false,
+    "name": "fork_interrupt_finalize",
+    "ops": 2000,
+    "sizes": {
+     "fibers": 2000
+    },
+    "timing": "await run_exit(program)",
+    "unit": "fork parked, interrupt, finalizer"
+   },
+   {
+    "category": "success",
+    "expected": {
+     "consumers_stopped": 4,
+     "items": 20000
+    },
+    "latency": false,
+    "name": "queue_throughput",
+    "ops": 20000,
+    "sizes": {
+     "capacity": 64,
+     "consumers": 4,
+     "items": 20000,
+     "producers": 2
+    },
+    "timing": "await run_exit(program)",
+    "unit": "item through bounded Queue"
+   },
+   {
+    "category": "success",
+    "expected": {
+     "items": 20000
+    },
+    "latency": true,
+    "name": "queue_latency",
+    "ops": 20000,
+    "sizes": {
+     "capacity": 16,
+     "items": 20000
+    },
+    "timing": "per item: offer start -> take return",
+    "unit": "item offer to take"
+   },
+   {
+    "category": "success",
+    "expected": {
+     "entered": 2000,
+     "peak_holders": 2
+    },
+    "latency": false,
+    "name": "semaphore_contention",
+    "ops": 2000,
+    "sizes": {
+     "fibers": 2000,
+     "permits": 2
+    },
+    "timing": "await run_exit(program)",
+    "unit": "permit acquire+release"
+   },
+   {
+    "category": "success",
+    "expected": {
+     "lookups": 20000
+    },
+    "latency": false,
+    "name": "context_lookup",
+    "ops": 20000,
+    "sizes": {
+     "lookups": 20000
+    },
+    "timing": "await run_exit(program)",
+    "unit": "service lookup"
+   },
+   {
+    "category": "success",
+    "expected": {
+     "provides": 2000,
+     "restored": 1
+    },
+    "latency": false,
+    "name": "context_provide",
+    "ops": 2000,
+    "sizes": {
+     "provides": 2000
+    },
+    "timing": "await run_exit(program)",
+    "unit": "provide + lookup + restore"
+   },
+   {
+    "category": "success",
+    "expected": {
+     "builds": 2000,
+     "releases": 2000
+    },
+    "latency": false,
+    "name": "layer_shared_build",
+    "ops": 2000,
+    "sizes": {
+     "cycles": 2000
+    },
+    "timing": "await run_exit(program)",
+    "unit": "build+dispose of 3 layers, shared dep"
+   },
+   {
+    "category": "success",
+    "expected": {
+     "gets": 20000,
+     "lookups": 1
+    },
+    "latency": false,
+    "name": "cache_hits",
+    "ops": 20000,
+    "sizes": {
+     "gets": 20000
+    },
+    "timing": "await run_exit(program)",
+    "unit": "Cache.get hit"
+   },
+   {
+    "category": "success",
+    "expected": {
+     "gets": 20000,
+     "lookups": 20000
+    },
+    "latency": false,
+    "name": "cache_misses",
+    "ops": 20000,
+    "sizes": {
+     "keys": 20000
+    },
+    "timing": "await run_exit(program)",
+    "unit": "Cache.get miss + lookup"
+   },
+   {
+    "category": "success",
+    "expected": {
+     "gets": 2000,
+     "lookups": 125
+    },
+    "latency": false,
+    "name": "cache_contention",
+    "ops": 2000,
+    "sizes": {
+     "callers": 16,
+     "keys": 125
+    },
+    "timing": "await run_exit(program)",
+    "unit": "Cache.get sharing a parked lookup"
+   },
+   {
+    "category": "success",
+    "expected": {
+     "steps": 20000,
+     "stopped": 1
+    },
+    "latency": false,
+    "name": "schedule_step",
+    "ops": 20000,
+    "sizes": {
+     "steps": 20000
+    },
+    "timing": "await run_exit(program)",
+    "unit": "recurs step"
+   },
+   {
+    "category": "success",
+    "expected": {
+     "attempts": 6000,
+     "recovered": 2000,
+     "sleeps": 4000
+    },
+    "latency": false,
+    "name": "retry_recovers",
+    "ops": 2000,
+    "sizes": {
+     "failures": 2,
+     "jobs": 2000
+    },
+    "timing": "await run_exit(program)",
+    "unit": "job: 2 failures, 2 backoffs, success"
+   },
+   {
+    "category": "success",
+    "expected": {
+     "fetched": 200,
+     "requests": 50,
+     "workers_stopped": 4
+    },
+    "latency": false,
+    "name": "http_worker",
+    "ops": 200,
+    "sizes": {
+     "jobs": 200,
+     "keys": 50,
+     "workers": 4
+    },
+    "timing": "await run_exit(program); server set up outside; covers layer build, jobs, client close",
+    "unit": "job through examples/http_worker.program"
+   },
+   {
+    "category": "success",
+    "expected": {
+     "requests": 200,
+     "samples": 200
+    },
+    "latency": true,
+    "name": "http_latency",
+    "ops": 200,
+    "sizes": {
+     "concurrency": 4,
+     "requests": 200
+    },
+    "timing": "per request: Fetcher.get call -> Document returned",
+    "unit": "Fetcher.get miss over loopback"
+   },
+   {
+    "category": "intended-failure",
+    "expected": {
+     "exhausted": 2000,
+     "sleeps": 4000
+    },
+    "latency": false,
+    "name": "retry_exhausted",
+    "ops": 2000,
+    "sizes": {
+     "jobs": 2000,
+     "retries": 2
+    },
+    "timing": "await run_exit(program)",
+    "unit": "job: 3 failed attempts, last error kept"
+   },
+   {
+    "category": "intended-failure",
+    "expected": {
+     "permanent_404": 200,
+     "requests": 200
+    },
+    "latency": false,
+    "name": "http_permanent_errors",
+    "ops": 200,
+    "sizes": {
+     "jobs": 200,
+     "workers": 4
+    },
+    "timing": "await run_exit(program); server set up outside",
+    "unit": "job failing 404, not retried"
+   }
+  ]
+ },
+ "dependencies_sha256": "f008b11f6799a2841a4efaab03ebf3692e087e35db456da511eb4b5157b3c5a8",
+ "environment": {
+  "cpu_model": "Apple M4 Pro",
+  "cpus": 12,
+  "hw_model": "Mac16,8",
+  "implementation": "CPython",
+  "machine": "arm64",
+  "platform": "macOS-26.6-arm64-arm-64bit-Mach-O",
+  "python": "3.13.1 (main, Jan 14 2025, 23:31:50) [Clang 19.1.6 ]"
+ },
+ "harness_sha256": "f08c123f2f86d966bc58634ce3feb43ca9cafc21f15c0e28b85fc885e0b9d44f",
+ "library": {
+  "files": 32,
+  "sha256": "f1c929691b892fbeb8f44d6f1cf2d720c0af2a20b7bc2cd57d837f18a02b137e"
+ },
+ "library_git": {
+  "dirty_paths": 48,
+  "head": "1a286777a937af102a78d45f0ae59d929bd8ffba",
+  "status_sha256": "f148661af61021bf8e430c4b17b0ae59a230a8a15d8e19271241bc1e6a3ad261"
+ },
+ "max_stable_spread": 0.1,
+ "run_started_unix": [
+  1794931849.742764,
+  1794931868.1842,
+  1794931886.2173178,
+  1794931904.32028,
+  1794931922.499041
+ ],
+ "runs": 5,
+ "runtime": {
+  "asyncio_loop": {
+   "debug": false,
+   "slow_callback_duration": 0.1
+  },
+  "env": {
+   "COVERAGE_PROCESS_START": null,
+   "PYTHONASYNCIODEBUG": null,
+   "PYTHONDEBUG": null,
+   "PYTHONDEVMODE": null,
+   "PYTHONHASHSEED": null,
+   "PYTHONINTMAXSTRDIGITS": null,
+   "PYTHONMALLOC": null,
+   "PYTHONMALLOCSTATS": null,
+   "PYTHONNODEBUGRANGES": null,
+   "PYTHONOPTIMIZE": null,
+   "PYTHONPERFSUPPORT": null,
+   "PYTHONPROFILEIMPORTTIME": null,
+   "PYTHONTRACEMALLOC": null,
+   "PYTHONWARNINGS": null,
+   "PYTHON_GIL": null,
+   "PYTHON_JIT": null
+  },
+  "gc": {
+   "debug": 0,
+   "enabled": true,
+   "thresholds": [
+    2000,
+    10,
+    10
+   ]
+  },
+  "profile_hook": false,
+  "stack_trampoline": false,
+  "switch_interval_s": 0.005,
+  "sys_flags": {
+   "bytes_warning": 0,
+   "debug": 0,
+   "dev_mode": false,
+   "dont_write_bytecode": 0,
+   "hash_randomization": 1,
+   "ignore_environment": 0,
+   "inspect": 0,
+   "int_max_str_digits": 4300,
+   "interactive": 0,
+   "isolated": 0,
+   "no_site": 0,
+   "no_user_site": 0,
+   "optimize": 0,
+   "quiet": 0,
+   "safe_path": false,
+   "utf8_mode": 0,
+   "verbose": 0,
+   "warn_default_encoding": 0
+  },
+  "trace_hook": false,
+  "tracemalloc_tracing": false
+ },
+ "schema": 2,
+ "status": "provisional",
+ "uptime": {
+  "after": "11:12  up 9 days,  8:22, 2 users, load averages: 1.93 2.01 1.94",
+  "before": "11:10  up 9 days,  8:21, 2 users, load averages: 3.13 2.11 1.96"
+ },
+ "workloads": {
+  "async_wake_chain": {
+   "category": "success",
+   "load_1m": [
+    3.12744140625,
+    3.13623046875,
+    2.6025390625,
+    2.294921875,
+    2.296875
+   ],
+   "metric": "amortized ns/op",
+   "ops": 2000,
+   "peak_bytes_median": 8376,
+   "primary": {
+    "max": 16041.75,
+    "median": 15993.375,
+    "min": 15975.7295,
+    "runs": [
+     15988.7705,
+     15993.375,
+     16009.8125,
+     16041.75,
+     15975.7295
+    ],
+    "spread": 0.0041279904960648105
+   },
+   "proposed_tolerance": 0.0041279904960648105,
+   "retained_bytes_median": 840,
+   "unit": "async_ park + loop wake"
+  },
+  "cache_contention": {
+   "category": "success",
+   "load_1m": [
+    3.322265625,
+    2.7421875,
+    2.43603515625,
+    2.32275390625,
+    2.00927734375
+   ],
+   "metric": "amortized ns/op",
+   "ops": 2000,
+   "peak_bytes_median": 113150,
+   "primary": {
+    "max": 10156.979,
+    "median": 10057.7705,
+    "min": 10042.083,
+    "runs": [
+     10080.9375,
+     10057.7705,
+     10042.083,
+     10050.625,
+     10156.979
+    ],
+    "spread": 0.011423605261225519
+   },
+   "proposed_tolerance": 0.011423605261225519,
+   "retained_bytes_median": 3486,
+   "unit": "Cache.get sharing a parked lookup"
+  },
+  "cache_hits": {
+   "category": "success",
+   "load_1m": [
+    3.4375,
+    2.80712890625,
+    2.43603515625,
+    2.35107421875,
+    2.09716796875
+   ],
+   "metric": "amortized ns/op",
+   "ops": 20000,
+   "peak_bytes_median": 12125,
+   "primary": {
+    "max": 2376.6208,
+    "median": 2362.86665,
+    "min": 2346.71045,
+    "runs": [
+     2354.4667,
+     2376.6208,
+     2346.71045,
+     2371.23125,
+     2362.86665
+    ],
+    "spread": 0.012658501062681684
+   },
+   "proposed_tolerance": 0.012658501062681684,
+   "retained_bytes_median": 1029,
+   "unit": "Cache.get hit"
+  },
+  "cache_misses": {
+   "category": "success",
+   "load_1m": [
+    3.322265625,
+    2.80712890625,
+    2.43603515625,
+    2.35107421875,
+    2.09716796875
+   ],
+   "metric": "amortized ns/op",
+   "ops": 20000,
+   "peak_bytes_median": 5414671,
+   "primary": {
+    "max": 12316.67085,
+    "median": 12165.4125,
+    "min": 12155.7146,
+    "runs": [
+     12155.7146,
+     12216.6271,
+     12165.4125,
+     12164.60835,
+     12316.67085
+    ],
+    "spread": 0.013230644665768718
+   },
+   "proposed_tolerance": 0.013230644665768718,
+   "retained_bytes_median": 2380,
+   "unit": "Cache.get miss + lookup"
+  },
+  "context_lookup": {
+   "category": "success",
+   "load_1m": [
+    3.4375,
+    2.96484375,
+    2.47412109375,
+    2.35107421875,
+    2.19287109375
+   ],
+   "metric": "amortized ns/op",
+   "ops": 20000,
+   "peak_bytes_median": 10076,
+   "primary": {
+    "max": 868.0167,
+    "median": 861.275,
+    "min": 851.63335,
+    "runs": [
+     865.50625,
+     861.275,
+     851.63335,
+     868.0167,
+     859.8125
+    ],
+    "spread": 0.019022205451220648
+   },
+   "proposed_tolerance": 0.019022205451220648,
+   "retained_bytes_median": 840,
+   "unit": "service lookup"
+  },
+  "context_provide": {
+   "category": "success",
+   "load_1m": [
+    3.4375,
+    2.96484375,
+    2.47412109375,
+    2.35107421875,
+    2.19287109375
+   ],
+   "metric": "amortized ns/op",
+   "ops": 2000,
+   "peak_bytes_median": 25188,
+   "primary": {
+    "max": 2286.9585,
+    "median": 2272.0205,
+    "min": 2257.0415,
+    "runs": [
+     2286.9585,
+     2279.9585,
+     2272.0205,
+     2257.0415,
+     2270.021
+    ],
+    "spread": 0.01316757485242777
+   },
+   "proposed_tolerance": 0.01316757485242777,
+   "retained_bytes_median": 896,
+   "unit": "provide + lookup + restore"
+  },
+  "deferred_wake_chain": {
+   "category": "success",
+   "load_1m": [
+    3.12744140625,
+    2.96484375,
+    2.6025390625,
+    2.294921875,
+    2.296875
+   ],
+   "metric": "amortized ns/op",
+   "ops": 2000,
+   "peak_bytes_median": 4339915,
+   "primary": {
+    "max": 8929.375,
+    "median": 8896.6875,
+    "min": 8860.1665,
+    "runs": [
+     8926.8545,
+     8860.1665,
+     8868.875,
+     8896.6875,
+     8929.375
+    ],
+    "spread": 0.0077791312777930706
+   },
+   "proposed_tolerance": 0.0077791312777930706,
+   "retained_bytes_median": 1495,
+   "unit": "parked fiber woken by Deferred"
+  },
+  "fork_interrupt_finalize": {
+   "category": "success",
+   "load_1m": [
+    3.12744140625,
+    2.96484375,
+    2.6025390625,
+    2.294921875,
+    2.296875
+   ],
+   "metric": "amortized ns/op",
+   "ops": 2000,
+   "peak_bytes_median": 3355868,
+   "primary": {
+    "max": 10832.8335,
+    "median": 10735.125,
+    "min": 10558.5415,
+    "runs": [
+     10832.8335,
+     10826.375,
+     10709.125,
+     10558.5415,
+     10735.125
+    ],
+    "spread": 0.025550890185256463
+   },
+   "proposed_tolerance": 0.025550890185256463,
+   "retained_bytes_median": 840,
+   "unit": "fork parked, interrupt, finalizer"
+  },
+  "fork_join": {
+   "category": "success",
+   "load_1m": [
+    3.12744140625,
+    2.96484375,
+    2.6025390625,
+    2.294921875,
+    2.296875
+   ],
+   "metric": "amortized ns/op",
+   "ops": 2000,
+   "peak_bytes_median": 2091076,
+   "primary": {
+    "max": 3749.979,
+    "median": 3693.646,
+    "min": 3635.2705,
+    "runs": [
+     3693.646,
+     3690.4165,
+     3635.2705,
+     3749.979,
+     3731.104
+    ],
+    "spread": 0.03105562904512228
+   },
+   "proposed_tolerance": 0.03105562904512228,
+   "retained_bytes_median": 840,
+   "unit": "fork + join"
+  },
+  "gen_loop": {
+   "category": "success",
+   "load_1m": [
+    3.12744140625,
+    3.13623046875,
+    2.6025390625,
+    2.294921875,
+    2.296875
+   ],
+   "metric": "amortized ns/op",
+   "ops": 20000,
+   "peak_bytes_median": 4352,
+   "primary": {
+    "max": 185.4271,
+    "median": 174.775,
+    "min": 172.76875,
+    "runs": [
+     185.4271,
+     176.57085,
+     174.775,
+     172.76875,
+     173.78955
+    ],
+    "spread": 0.07242654841939627
+   },
+   "proposed_tolerance": 0.07242654841939627,
+   "retained_bytes_median": 208,
+   "unit": "yield from succeed"
+  },
+  "http_latency": {
+   "category": "success",
+   "load_1m": [
+    3.322265625,
+    2.7421875,
+    2.32080078125,
+    2.32275390625,
+    2.00927734375
+   ],
+   "metric": "latency p50 ns",
+   "ops": 200,
+   "p95_ns": {
+    "max": 3284333.0,
+    "median": 2969292.0,
+    "min": 2937292.0,
+    "runs": [
+     2950417.0,
+     3284333.0,
+     3073916.0,
+     2969292.0,
+     2937292.0
+    ],
+    "spread": 0.11687668306114724
+   },
+   "peak_bytes_median": 1352212,
+   "primary": {
+    "max": 2679458.0,
+    "median": 2639708.0,
+    "min": 2602833.0,
+    "runs": [
+     2602833.0,
+     2639708.0,
+     2679458.0,
+     2642750.0,
+     2615458.0
+    ],
+    "spread": 0.029027831866251873
+   },
+   "proposed_tolerance": 0.029027831866251873,
+   "retained_bytes_median": 215639,
+   "samples_per_run": 1000,
+   "unit": "Fetcher.get miss over loopback"
+  },
+  "http_permanent_errors": {
+   "category": "intended-failure",
+   "load_1m": [
+    3.13623046875,
+    2.6025390625,
+    2.32080078125,
+    2.296875,
+    2.00927734375
+   ],
+   "metric": "amortized ns/op",
+   "ops": 200,
+   "peak_bytes_median": 1257372,
+   "primary": {
+    "max": 754863.125,
+    "median": 751915.415,
+    "min": 700054.58,
+    "runs": [
+     700054.58,
+     753156.25,
+     751915.415,
+     754863.125,
+     746731.455
+    ],
+    "spread": 0.07289190234249958
+   },
+   "proposed_tolerance": 0.07289190234249958,
+   "retained_bytes_median": 121490,
+   "unit": "job failing 404, not retried"
+  },
+  "http_worker": {
+   "category": "success",
+   "load_1m": [
+    3.322265625,
+    2.7421875,
+    2.32080078125,
+    2.32275390625,
+    2.00927734375
+   ],
+   "metric": "amortized ns/op",
+   "ops": 200,
+   "peak_bytes_median": 924436,
+   "primary": {
+    "max": 221419.165,
+    "median": 220137.71,
+    "min": 217221.25,
+    "runs": [
+     221419.165,
+     217221.25,
+     220137.71,
+     217330.0,
+     220401.045
+    ],
+    "spread": 0.019069495180993788
+   },
+   "proposed_tolerance": 0.019069495180993788,
+   "retained_bytes_median": 81774,
+   "unit": "job through examples/http_worker.program"
+  },
+  "layer_shared_build": {
+   "category": "success",
+   "load_1m": [
+    3.4375,
+    2.80712890625,
+    2.47412109375,
+    2.35107421875,
+    2.19287109375
+   ],
+   "metric": "amortized ns/op",
+   "ops": 2000,
+   "peak_bytes_median": 397731,
+   "primary": {
+    "max": 138232.0625,
+    "median": 137338.3335,
+    "min": 136792.7915,
+    "runs": [
+     137338.3335,
+     136792.7915,
+     137174.104,
+     137977.979,
+     138232.0625
+    ],
+    "spread": 0.01047974708386867
+   },
+   "proposed_tolerance": 0.01047974708386867,
+   "retained_bytes_median": 29416,
+   "unit": "build+dispose of 3 layers, shared dep"
+  },
+  "queue_latency": {
+   "category": "success",
+   "load_1m": [
+    3.12744140625,
+    2.96484375,
+    2.6025390625,
+    2.294921875,
+    2.19287109375
+   ],
+   "metric": "latency p50 ns",
+   "ops": 20000,
+   "p95_ns": {
+    "max": 176583.0,
+    "median": 172500.0,
+    "min": 172000.0,
+    "runs": [
+     173000.0,
+     172500.0,
+     172000.0,
+     172292.0,
+     176583.0
+    ],
+    "spread": 0.026568115942028986
+   },
+   "peak_bytes_median": 906715,
+   "primary": {
+    "max": 152042.0,
+    "median": 151167.0,
+    "min": 150625.0,
+    "runs": [
+     150833.0,
+     151167.0,
+     150625.0,
+     151791.0,
+     152042.0
+    ],
+    "spread": 0.009373738977422321
+   },
+   "proposed_tolerance": 0.009373738977422321,
+   "retained_bytes_median": 1227,
+   "samples_per_run": 100000,
+   "unit": "item offer to take"
+  },
+  "queue_throughput": {
+   "category": "success",
+   "load_1m": [
+    3.12744140625,
+    2.96484375,
+    2.6025390625,
+    2.294921875,
+    2.296875
+   ],
+   "metric": "amortized ns/op",
+   "ops": 20000,
+   "peak_bytes_median": 1773329,
+   "primary": {
+    "max": 2474.79585,
+    "median": 2473.48545,
+    "min": 2465.61875,
+    "runs": [
+     2474.79585,
+     2474.5021,
+     2473.33125,
+     2465.61875,
+     2473.48545
+    ],
+    "spread": 0.003710189603096263
+   },
+   "proposed_tolerance": 0.003710189603096263,
+   "retained_bytes_median": 2277,
+   "unit": "item through bounded Queue"
+  },
+  "retry_exhausted": {
+   "category": "intended-failure",
+   "load_1m": [
+    3.13623046875,
+    2.7421875,
+    2.32080078125,
+    2.296875,
+    2.00927734375
+   ],
+   "metric": "amortized ns/op",
+   "ops": 2000,
+   "peak_bytes_median": 1513320,
+   "primary": {
+    "max": 44834.3955,
+    "median": 44326.854,
+    "min": 43914.3125,
+    "runs": [
+     44279.1665,
+     44834.3955,
+     44460.6875,
+     44326.854,
+     43914.3125
+    ],
+    "spread": 0.020756785491702134
+   },
+   "proposed_tolerance": 0.020756785491702134,
+   "retained_bytes_median": 537002,
+   "unit": "job: 3 failed attempts, last error kept"
+  },
+  "retry_recovers": {
+   "category": "success",
+   "load_1m": [
+    3.322265625,
+    2.7421875,
+    2.43603515625,
+    2.32275390625,
+    2.00927734375
+   ],
+   "metric": "amortized ns/op",
+   "ops": 2000,
+   "peak_bytes_median": 442092,
+   "primary": {
+    "max": 40122.667,
+    "median": 39989.3125,
+    "min": 39717.1455,
+    "runs": [
+     39717.1455,
+     40122.667,
+     40108.3955,
+     39910.0205,
+     39989.3125
+    ],
+    "spread": 0.010140746980834005
+   },
+   "proposed_tolerance": 0.010140746980834005,
+   "retained_bytes_median": 72928,
+   "unit": "job: 2 failures, 2 backoffs, success"
+  },
+  "schedule_step": {
+   "category": "success",
+   "load_1m": [
+    3.322265625,
+    2.7421875,
+    2.43603515625,
+    2.32275390625,
+    2.00927734375
+   ],
+   "metric": "amortized ns/op",
+   "ops": 20000,
+   "peak_bytes_median": 1601132,
+   "primary": {
+    "max": 3363.28955,
+    "median": 3328.9396,
+    "min": 3292.52705,
+    "runs": [
+     3328.9396,
+     3342.5375,
+     3363.28955,
+     3298.54375,
+     3292.52705
+    ],
+    "spread": 0.021256768972317736
+   },
+   "proposed_tolerance": 0.021256768972317736,
+   "retained_bytes_median": 805848,
+   "unit": "recurs step"
+  },
+  "semaphore_contention": {
+   "category": "success",
+   "load_1m": [
+    3.12744140625,
+    2.96484375,
+    2.47412109375,
+    2.294921875,
+    2.19287109375
+   ],
+   "metric": "amortized ns/op",
+   "ops": 2000,
+   "peak_bytes_median": 8346704,
+   "primary": {
+    "max": 115658.3125,
+    "median": 104525.104,
+    "min": 103346.6455,
+    "runs": [
+     115658.3125,
+     103429.3545,
+     104525.104,
+     103346.6455,
+     104603.8335
+    ],
+    "spread": 0.11778669935597481
+   },
+   "proposed_tolerance": null,
+   "retained_bytes_median": 808,
+   "unit": "permit acquire+release"
+  },
+  "sync_flat_map_chain": {
+   "category": "success",
+   "load_1m": [
+    3.12744140625,
+    3.13623046875,
+    2.6025390625,
+    2.294921875,
+    2.296875
+   ],
+   "metric": "amortized ns/op",
+   "ops": 20000,
+   "peak_bytes_median": 1140352,
+   "primary": {
+    "max": 497.3875,
+    "median": 488.675,
+    "min": 482.32085,
+    "runs": [
+     497.3875,
+     482.32085,
+     486.3625,
+     488.675,
+     494.45835
+    ],
+    "spread": 0.030831636568271308
+   },
+   "proposed_tolerance": 0.030831636568271308,
+   "retained_bytes_median": 840,
+   "unit": "flat_map step"
+  },
+  "sync_map_chain": {
+   "category": "success",
+   "load_1m": [
+    3.12744140625,
+    3.13623046875,
+    2.6025390625,
+    2.294921875,
+    2.296875
+   ],
+   "metric": "amortized ns/op",
+   "ops": 20000,
+   "peak_bytes_median": 6100424,
+   "primary": {
+    "max": 643.65205,
+    "median": 623.4,
+    "min": 619.66875,
+    "runs": [
+     619.66875,
+     643.65205,
+     623.4,
+     623.39375,
+     631.575
+    ],
+    "spread": 0.03847176772537694
+   },
+   "proposed_tolerance": 0.03847176772537694,
+   "retained_bytes_median": 840,
+   "unit": "map step"
+  }
+ }
+}

@@ -7,10 +7,12 @@ from typing import Never, TypedDict
 from examples.parity.python_app import UserNotFound, exit_kind, record
 from examples.parity.python_composed import (
     Checkout,
+    CheckoutBinding,
     Order,
     OutOfStock,
     PaymentDeclined,
     Payments,
+    PaymentsBinding,
     PaymentsLive,
     PaymentsService,
     make_checkout_app,
@@ -20,8 +22,9 @@ from peffect import (
     Effect,
     Layer,
     Tag,
+    TagBinding,
     acquire_release,
-    catch_tag,
+    catch_all,
     fail,
     for_each,
     gen,
@@ -57,7 +60,13 @@ class BatchService:
 class Ledger(Tag[LedgerService], key="parity/Ledger"): ...
 
 
+class LedgerBinding(TagBinding[LedgerService, Ledger]): ...
+
+
 class Batch(Tag[BatchService], key="parity/Batch"): ...
+
+
+class BatchBinding(TagBinding[BatchService, Batch]): ...
 
 
 def make_ledger(capacity: int) -> Layer[Ledger]:
@@ -78,7 +87,7 @@ def make_ledger(capacity: int) -> Layer[Ledger]:
         return LedgerService(append)
 
     return Layer.effect(
-        Ledger,
+        LedgerBinding,
         acquire_release(
             record("ledger.open").flat_map(lambda _: sync(lambda: list[Line]())),
             lambda lines, ex: record(f"ledger.close:{exit_kind(ex)}:{len(lines)}"),
@@ -95,19 +104,16 @@ def line_for(order: Order, status: str, detail: str) -> Line:
 
 def settle_one(order: Order) -> Effect[Line, Never, Checkout]:
     """Every domain error becomes a line: a declined payment is pending, the rest rejected."""
+
+    def reject(error: UserNotFound | OutOfStock) -> Effect[Line, Never, Never]:
+        if isinstance(error, UserNotFound):
+            return succeed(line_for(order, "rejected", f"unknown-user:{error.user_id}"))
+        return succeed(line_for(order, "rejected", f"out-of-stock:{error.sku}"))
+
     return (
         place_or_pending(order)
         .map(lambda receipt: line_for(order, receipt["status"], receipt["payment"]))
-        .pipe(
-            catch_tag(
-                UserNotFound,
-                lambda e: succeed(line_for(order, "rejected", f"unknown-user:{e.user_id}")),
-            ),
-            catch_tag(
-                OutOfStock,
-                lambda e: succeed(line_for(order, "rejected", f"out-of-stock:{e.sku}")),
-            ),
-        )
+        .catch_all(reject)
     )
 
 
@@ -120,10 +126,9 @@ def make_batch():
     def settle_and_record(order: Order) -> Effect[Line, Never, Never]:
         # The tap keeps the settled line; when the Ledger refuses it, the order is unrecorded.
         return settle_one(order).pipe(
-            provide(Checkout.context(checkout)),
+            provide(CheckoutBinding.context(checkout)),
             tap(ledger.append),
-            catch_tag(
-                LedgerFull,
+            catch_all(
                 lambda e: succeed(line_for(order, "unrecorded", f"ledger-full:{e.capacity}")),
             ),
         )
@@ -133,7 +138,7 @@ def make_batch():
     )
 
 
-BatchLive = Layer.effect(Batch, make_batch())
+BatchLive = Layer.effect(BatchBinding, make_batch())
 
 
 @gen
@@ -146,14 +151,14 @@ def make_audited_payments():
         return (
             ledger.append(line_for(order, "charge", "sandbox"))
             .as_(f"sandbox:{order.user_id}")
-            .pipe(catch_tag(LedgerFull, lambda _: fail(PaymentDeclined(order.user_id))))
+            .pipe(catch_all(lambda _: fail(PaymentDeclined(order.user_id))))
         )
 
     return PaymentsService(charge)
 
 
 # Keep the Ledger requirement open until the application chooses its resource.
-AuditedPayments = Layer.effect(Payments, make_audited_payments())
+AuditedPayments = Layer.effect(PaymentsBinding, make_audited_payments())
 
 
 def make_batch_app(

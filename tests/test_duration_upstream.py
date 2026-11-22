@@ -24,7 +24,8 @@ Platform adaptations:
   nanoseconds come only through `nanos(int)` or a Duration. `bool` is rejected, as JS rejects
   `true` (typeof "boolean"). Tuple and DurationObject inputs are deferred: no consumer yet.
 - Upstream `throw new Error(...)` is `ValueError` with the same message.
-- `toNanos` returns `Option`; peffect has no Option yet, so only `toNanosUnsafe` is ported.
+- Safe `to_nanos` and `from_input` return Option; their parity cases are in
+  `test_duration_parity.py`. This file retains the original unsafe-conversion coverage.
 - JS `Number(bigint)` (Infinity past the double range) is how a Python `int` becomes a JS number:
   an `int` too large for a float is +-Infinity, never an OverflowError.
 - Boundary tests at the end ("boundary") are source-derived cases where Python and JS arithmetic

@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import ClassVar, Literal, Never, Protocol, final
 
-from ..console import Console, ConsoleService
+from ..console import Console, ConsoleBinding, ConsoleService
 from ..core import Effect, die, sync
 from ..layer import Layer
 
@@ -82,7 +82,7 @@ class _TestConsoleModule:
 
     make: ClassVar[Effect[TestConsoleService, Never, Never]] = sync(_TestConsole)
     """A fresh recording console each time it runs."""
-    layer: ClassVar[Layer[Console]] = Layer.effect(Console, make)
+    layer: ClassVar[Layer[Console]] = Layer.effect(ConsoleBinding, make)
     """Console = a fresh TestConsole, per build."""
     log_lines: ClassVar[Effect[tuple[object, ...], Never, Never]] = _test_console_with(
         lambda c: c.log_lines

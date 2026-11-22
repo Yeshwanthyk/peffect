@@ -1,6 +1,6 @@
 """Layer: a recipe that builds a Context, shared across one build by identity.
 
-    Users = Layer.effect(UsersTag, acquire_release(open_repo, close_repo))
+    Users = Layer.effect(UsersBinding, acquire_release(open_repo, close_repo))
     App = Users.pipe(Layer.provide(Db)).pipe(Layer.merge(Log))
     yield from provide_layer(App)(program)      # build, run program, release
 
@@ -19,9 +19,9 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from functools import reduce
 from types import MappingProxyType
-from typing import Any, Final, Never, Protocol, final, overload
+from typing import Any, Final, Never, final, overload
 
-from .context import Context, Tag, provide
+from .context import Context, Tag, TagBinding, provide
 from .core import ContextMap, Effect, Exit, Failure, WithFiber, succeed, suspend
 from .deferred import Deferred
 from .fiber import for_each
@@ -39,12 +39,6 @@ class _Token:
 
 
 _TOKEN = _Token()
-
-
-class _TagClass[S, T](Protocol):
-    """A tag class such as ``Users``: ``Users.context(service)`` is a ``Context[Users]``."""
-
-    def context(self, service: S, /) -> Context[T]: ...
 
 
 @final
@@ -418,8 +412,8 @@ class Layer[ROut, E = Never, RIn = Never]:
         return layer
 
     @staticmethod
-    def succeed[S, T](tag: _TagClass[S, T], service: S) -> Layer[T]:
-        """Not memoized; the Context is made once, here."""
+    def succeed[S, T](tag: type[TagBinding[S, T]], service: S) -> Layer[T]:
+        """Provide a value through a binding, making its Context once here."""
         ctx = tag.context(service)
         return Layer(lambda _m, _s: succeed(ctx), _TOKEN)
 
@@ -437,14 +431,17 @@ class Layer[ROut, E = Never, RIn = Never]:
 
     @overload
     @staticmethod
-    def effect[S, T, E2](tag: _TagClass[S, T], eff: Effect[S, E2, Scope]) -> Layer[T, E2]: ...
+    def effect[S, T, E2](
+        tag: type[TagBinding[S, T]], eff: Effect[S, E2, Scope]
+    ) -> Layer[T, E2]: ...
     @overload
     @staticmethod
     def effect[S, T, E2, R](
-        tag: _TagClass[S, T], eff: Effect[S, E2, Scope | R]
+        tag: type[TagBinding[S, T]], eff: Effect[S, E2, Scope | R]
     ) -> Layer[T, E2, R]: ...
     @staticmethod
-    def effect(tag: _TagClass[Any, Any], eff: Effect[Any, Any, Any]) -> Layer[Any, Any, Any]:
+    def effect(tag: type[TagBinding[Any, Any]], eff: Effect[Any, Any, Any]) -> Layer[Any, Any, Any]:
+        """Build a service with an effect and provide it through its binding."""
         return Layer.effect_context(eff.map(tag.context))
 
     @overload

@@ -140,13 +140,13 @@ services; `context.py` (Tag, Reference, Context, `provide`) is built on them and
 | C1 | **Restored on every exit.** After `update_context(eff, f)` ends (success, failure, defect, interrupt while parked), the fiber's context is the one from before. | `RestoreContext.on_any` (`_pop` runs `on_any` on every popped frame, including skipped ones) | `test_restored_after_success_failure_and_defect`, `test_nested_provide_layers_and_unwinds`, `test_restored_when_interrupted_while_parked_inside` |
 | C2 | **No window.** The swap and the restore frame push happen in one `WithFiber` callback, so no interrupt lands between them; if `f` raises, nothing changed. | `update_context.go` | `test_interrupt_at_install_still_restores` (the interrupt is requested inside `f`, and the test checks the new map was installed and the body never ran), `test_raising_update_changes_nothing` |
 | C3 | **Owned snapshot.** The fiber holds a read-only copy: later writes to the caller's mapping don't show, and the fiber's map, its `context` attribute and its deletion all refuse writes. A forked child starts with the parent's map at fork time and can't change the parent's. | `MappingProxyType(dict(...))` in `update_context`; `Fiber.context` property; `fork` passes `p.context` | `test_fiber_context_is_read_only_and_owned`, `test_child_inherits_context_at_fork_and_cannot_leak_back`, `test_root_starts_empty`; should_fail 12–14 |
-| C4 | **Reference default: once per declaration, lazy.** Built on first unprovided use, cached in that class's own `__dict__` (never inherited), shared by every fiber and root; an override never builds it. | `Reference._find` | `test_reference_default_built_once_across_roots_and_override_restores`, `test_reference_defaults_are_per_declaration_despite_one_key` |
-| C5 | **A raising default is a defect and is not cached**; the next use calls it again. | `Reference._find` (the raise escapes before the cache write; `WithFiber` turns it into a defect) | `test_failed_default_is_a_defect_and_not_kept` |
-| C6 | **Concrete tags are final.** R is covariant, so a parent-tag context would type-check against a child-tag request (under another key) it can't answer. Subclassing any tag other than `Tag`/`Reference` raises `TypeError`; `Tag`/`Reference` themselves build no context. | `Tag.__init_subclass__`, `Tag.context` | `test_concrete_tags_cannot_be_subclassed`, `test_base_tags_build_no_context` |
-| C7 | **A `Context[T]` holds a service for every tag in T.** No public constructor (a private token); built only by `Tag.context` and `\|` (right side wins); its `services` view is read-only. Contravariant in T. | `Context.__init__`, `Context.__or__` | `test_context_has_no_public_constructor_and_merges_right_wins`, `test_merged_context_right_side_wins_at_runtime`; should_fail 10–11 |
-| C8 | **A missing service is a `MissingService` defect**, never `None`, with upstream's message `Service not found: <key>` (Context.ts:1098-1101). With C7 and the R typing, only an `update_context` that drops services can reach it. | `Tag._find` | `test_missing_service_is_a_defect`, `test_missing_service_reports_its_key` |
+| C4 | **Reference default: once per declaration, lazy.** Built on first unprovided use, cached in that class's own `__dict__` (never inherited), shared by every fiber and root; an override never builds it. | `_lookup` | `test_reference_default_built_once_across_roots_and_override_restores`, `test_reference_defaults_are_per_declaration_despite_one_key` |
+| C5 | **A raising default is a defect and is not cached**; the next use calls it again. | `Reference.get_default_value` (the raise escapes before the cache write; `WithFiber` turns it into a defect) | `test_failed_default_is_a_defect_and_not_kept` |
+| C6 | **Concrete tags are final.** R is covariant, so a parent-tag context would type-check against a child-tag request (under another key) it can't answer. Subclassing any tag other than `Tag`/`Reference` raises `TypeError`; `Tag`/`Reference` themselves build no context. | `_TagMeta`, `Tag.context` | `test_concrete_tags_cannot_be_subclassed`, `test_base_tags_build_no_context` |
+| C7 | **A `Context[T]` holds a service for every tag in T.** No public constructor (a private token); typed membership originates in registered invariant `TagBinding[S, T]` declarations and is combined by `\|` (right side wins). Raw `Tag.context` yields `Context[Never]`. The services view is read-only. Contravariant in T; incompatible same-key declarations and explicit Any are outside the guarantee. | `_TagBindingMeta`, `TagBinding.context`, `Context.__or__` | `tests/test_context_bindings.py`, `typetests/context_bindings.py`; `test_context_has_no_public_constructor_and_merges_right_wins`, `test_merged_context_right_side_wins_at_runtime`; should_fail 10–11 |
+| C8 | **A missing service is a `MissingService` defect**, never `None`, with upstream's message `Service not found: <key>` (Context.ts:1098-1101). Raw lookup or an `update_context` that drops services can reach it; typed provisioning relies on C7 and its stated limits. | `Tag._find` | `test_missing_service_is_a_defect`, `test_missing_service_reports_its_key` |
 | C9 | **Empty identity and Context comparison.** `Context.empty()` is one shared instance; `a \| empty` and `empty \| a` return `a` itself. Two Contexts are `==` when they have the same keys and each value matches by identity, NaN equality, recursive list/tuple/dict comparison (cycles allowed), or Python object equality, in any order; anything that is not a Context is unequal; the hash is the size (Context.ts:637-649, 744-745, 1192-1193). | `Context.empty`, `Context.__or__`, `Context.__eq__`, `Context.__hash__` | `tests/test_context_upstream.py`: `test_supports_equality`, `test_merges_with_right_bias_and_preserves_empty_operand_identity`, `test_preserves_insertion_order_for_replacements_and_appends` |
-| C10 | **The explicit key string is the identity** (Context.ts:256-262, 546). Each concrete tag declares `key=` (a `str`, no derived default; else `TypeError`). Contexts and fiber maps are keyed by it; two declarations with one key read, replace in place (first position kept, right side wins) and compare equal, as upstream. Internal keys are upstream's: `effect/Scope`, `effect/Clock`, `effect/Layer/CurrentMemoMap`. | `Tag.__init_subclass__`, `Tag.context`, `Tag._find`, `Reference._find` | `tests/test_context_identity_upstream.py` |
+| C10 | **The explicit key string is the identity** (Context.ts:256-262, 546). Each concrete tag declares `key=` (a `str`, no derived default; else `TypeError`). Contexts and fiber maps are keyed by it; two declarations with one key read, replace in place (first position kept, right side wins) and compare equal, as upstream. Internal keys are upstream's: `effect/Scope`, `effect/Clock`, `effect/Layer/CurrentMemoMap`. | `_TagMeta`, `TagBinding.context`, `Tag.context`, `Tag._find`, `_lookup` | `tests/test_context_identity_upstream.py` |
 
 **R typing** (`provide`, two overloads, exact match first). Python has no `Exclude`, so:
 
@@ -511,7 +511,7 @@ Queue's accepted prerequisites at Effect v4 pin `289a53f7`; operational contract
 
 | ID | Contract | Enforcement | Evidence |
 |---|---|---|---|
-| QP1 | A lazy thunk returning a terminal Exit delivers it to its first continuation in the same operation. A pending interrupt or budget yield cannot occur between removal and that delivery. Later interruption is allowed; this is not rollback. | Kernel `suspend_exit`, folding final Success/Failure nodes; nonterminal nodes delegate normally | `test_suspend_exit.py`: sync sensitivity control, terminal success/failure, reentrant interrupt, 16-index operation sweep, lazy reuse, async delegation, raising thunk |
+| QP1 | A lazy thunk returning a terminal Exit delivers it to its first continuation in the same operation. A pending interrupt or budget yield cannot occur between removal and that delivery. Later interruption is allowed; this is not rollback. | Kernel `suspend_exit`, folding final Success/Failure nodes; nonterminal nodes delegate normally | `test_suspend_exit.py`: ordinary-suspend sensitivity control, terminal success/failure, reentrant interrupt, 16-index operation sweep, lazy reuse, async delegation, raising thunk |
 | QP2 | Done is an ordinary Fail payload with a covariant, read-only leftover. The default void value is shared; Python None represents void. It adds no Cause reason or runtime protocol. | `cause.Done`, `is_done`; `pull.done` | `test_pull_upstream.py`; positive and negative prerequisite type fixtures |
 | QP3 | A completion filter succeeds with the first Done only when no non-Done failure/defect exists. Interrupt reasons alone do not prevent completion. Mixed real failures retain their order and interrupts, with every Done stripped. Without Done, the original Cause is retained. | `pull.filter_done`, `done_exit_from_cause`, `catch_done` | Six Pull.test.ts ports plus mixed-reason, first-None, handler-failure and actual-interruption cases |
 | QP4 | Handling Done removes it from the error channel while preserving ordinary errors, handler errors and both environments. Filters retain the leftover type. | Exact-Done-first overloads, shared environment type variable, bottom-channel overloads | `queue_prerequisite_type_contracts`; should_fail 127-133 |
@@ -589,3 +589,181 @@ fails closed. Policy changes require whole-family review, including extracted he
 alias/method writes that lexical analysis cannot see; see [COMPLEXITY.md](COMPLEXITY.md).
 This is a structural regression gate, not a behavior proof. Fresh pinned EffectJS probes in
 `tests/test_cleanup_parity.py` and Python-only adaptation checks keep those claims separate.
+
+
+## Schedule and retry
+
+| Rule | Contract | Runtime/type evidence |
+| --- | --- | --- |
+| SCH1 | Each execution allocates independent stepper state. | `test_schedule.py`, concurrent/sequential policy reuse in `test_retry_repeat.py` |
+| SCH2 | Done carries completion output; real failures merged with Done remain failures. | schedule/driver tests; Pull cause regressions |
+| SCH3 | The provided Clock supplies time and backoff; cancellation during backoff prevents another attempt. | TestClock traces in `test_retry_repeat.py` |
+| RET1 | Retry recovers the first Fail only when no Die exists; a mixed Fail/Interrupt is recoverable, pure interruption passes through. | mixed-cause driver tests |
+| RET2 | Exhaustion returns the last error; CurrentMetadata restores on every exit. | exhaustion, nested and restore tests |
+| REP1 | Bare repeat returns schedule output; any supplied option, including None, selects the last effect value. | explicit-None regression; positive/negative type fixtures |
+| SCH4 | Allocation, step, predicate and fallback channels widen without losing independent errors or services. | `typetests/schedule_channels.py`, `typetests/should_fail.py` |
+
+The first slice excludes randomness/jitter, fixed/windowed schedules, the full composition
+algebra, delay modifiers and refinement narrowing. These are runtime and typing checks, not
+part of the fiber protocol's bounded formal model.
+## Cache and fork completion observers
+
+| id | promise | runtime proof |
+| --- | --- | --- |
+| FO1 | `fork_daemon(on_exit=...)` registers before startup and observes the published Exit once, after supervised children finish. Observer errors are reported to the loop without replacing the Exit. | `tests/test_fork_observer.py` |
+| CA1 | A masked reservation counts its first waiter before a second caller can join; concurrent callers share one lookup per generation. | `tests/test_cache_interleavings.py`, forced-yield deduplication in `tests/test_cache.py` |
+| CA2 | The last waiter detaches an unfinished generation before interrupting its lookup and awaiting cleanup. | cancellation sweeps and abandoned-generation regression |
+| CA3 | Stale completion or cancellation cannot remove a replacement entry. Eviction and invalidation preserve existing waiters. | stale-generation, set and pending-eviction regressions |
+| CA4 | Completion is stored at full fiber publication, including supervised-child cleanup; finite TTL starts on the reserving caller's Clock at that point. | supervised cleanup, alternate Clock and delayed-waiter regressions |
+| CA5 | A completed entry releases its lookup fiber and Clock. | weak-reference retention regression |
+| CA6 | Direct or supervised same-key recursion fails with a defect. | direct and child recursion tests |
+
+Cache is tested with concrete interleavings and operation-boundary interruption sweeps; it is
+not formally modeled. Dependency cycles through daemon fibers remain undetected. The kernel
+model covers publication ordering, while observer callback values and failures are runtime-tested.
+
+## Typed-error recovery (P01)
+
+| ID | Contract | Evidence |
+| --- | --- | --- |
+| REC1 | `catch_all` and `catch_tag` recover only the first typed failure when no defect is present. An interrupt alongside a typed failure does not prevent recovery. With a defect present, ordinary Fail reasons become Die in order, Fail(Done) remains, and the handler is not called. A tag mismatch preserves the original cause. | `tests/test_recovery_parity.py`, compared with the pinned runtime through `examples/parity/recovery_reference.ts`; isolated non-election and identity mutations fail. |
+
+The differential cases construct causes directly. They do not establish every concurrent
+history that could produce those causes. This change adds no interpreter transition.
+
+
+## Transformations and inline value delivery
+
+| ID | Contract | Evidence |
+| --- | --- | --- |
+| TR1 | map_error maps every Fail in order, including Done and Fail beside Die; a cause without Fail is unchanged. | tests/test_transform_parity.py and the pinned transform_reference.ts |
+| TR2 | Match arms are isolated: a failure or raise in one arm cannot invoke the other. Recovery-gated arms obey REC1; cause matching sees the whole cause. | tests/test_transform_parity.py |
+| TR3 | tap_error observes the first Fail even beside a Die; successful taps preserve the original cause, and failing taps replace it. or_die preserves the raw defect payload. | tests/test_transform_parity.py |
+| ID1 | Sync delivers its value directly to the next continuation, checking deferred interruption only when interruptible. Counted pure continuation hops return to the loop every 32nd step. | tests/test_inline_delivery.py; offset sweep in tests/test_transform_parity.py |
+| ID2 | Effectful continuations keep their loop boundary. Pure match arms and map use bounded inline delivery; thrown callbacks become defects. Masks and context restore retain their ownership. | pinned inline_delivery_reference.ts and match_window_reference.ts comparisons |
+| ID3 | Inline delivery does not replace suspend_exit's terminal handoff guarantee: the counted cutoff can expose another cancellation point. | offsets 0–31 match the vendor, including windows at 30 and 31; tests/test_suspend_exit.py |
+
+The formal model includes deferred-interrupt consumption from a synchronous instruction
+inside and outside masking. It abstracts continuation values and the 32-step counter:
+its mask-check Break catches premature interruption, but omitting an inline check can
+remain invisible if the next loop check delivers it. Runtime differentials cover that
+boundary and selected concrete histories, not every possible program.
+
+
+## Result and Option conversions (initial slice)
+
+These contracts describe the Python value API, not complete Result/Option parity.
+`peffect.result.Success` and `Failure` are distinct from the kernel Exit cases. They are
+immutable wrappers with covariant, read-only payloads; they are not executable Effects.
+
+| ID | Contract | Evidence |
+| --- | --- | --- |
+| RS1 | Result guards narrow only the wrapper case; an opaque input gains object payloads, never an invented concrete payload type. | `typetests/result.py`; negative fixtures 194–200 in `typetests/should_fail.py` |
+| RS2 | `from_option` invokes its fallback only for absence; getters preserve a present None as Some(None). | `tests/test_result.py`, compared with `examples/parity/result_reference.ts` |
+| RS3 | `or_else_result` reverses channels: a present Option becomes Result Failure; only absence runs the fallback, whose present value becomes Success. | `tests/test_option.py`; negative fixture 202 |
+| RS4 | `partition_map` returns (success option, failure option); `filter_map` retains Result successes. Neither calls its callback for absence. | `tests/test_option.py`; negative fixtures 203–205 |
+
+Python equality/hash, None/null distinctions, tuple representation, missing Result generator
+and inspection protocols, and unported call forms remain explicit gaps in the parity ledger.
+
+
+## Duration unit conversions (initial parity slice)
+
+| ID | Contract | Evidence |
+| --- | --- | --- |
+| DU1 | `micros` uses integer nanoseconds; days/weeks use JS-number normalization. Conversions preserve the pinned upstream float operation order, including overflow. | `tests/test_duration_parity.py`, bit-pattern comparison against `examples/parity/duration_reference.ts` |
+| DU2 | `to_hr_time` rounds millis to nanos, splits with truncation toward zero, and converts both components to floats. Zero components are positive zero. | `test_hr_time_zero_parts_are_positive_zero`, `test_hr_time_of_huge_nanos_is_js_number_conversion` |
+| DU3 | `abs` returns a nonnegative finite Duration unchanged; `negate` returns zero unchanged. Infinity signs follow upstream. | `test_duration_matches_the_pinned_vendor` |
+| DU4 | Safe parsing and nanos conversion return Option; exceptions become absence, while BaseException propagates. | `test_safe_functions_absorb_only_exceptions`; negative fixtures 208–212 |
+
+DU4's BaseException behavior is an open Python adaptation. Expanded inputs below retain
+explicit representation and validation gaps; these entries remain partial.
+
+
+Duration arithmetic adds the following numeric contracts; allocation identity and data-last
+forms remain open gaps. All comparisons use the pinned Duration reference.
+
+| ID | Contract | Evidence |
+| --- | --- | --- |
+| DU5 | Safe divide returns absence for zero/non-finite divisors and fractional divisors of Nanos; integer nanos quotients truncate toward zero. | Arithmetic grid in `tests/test_duration_parity.py`; negative fixtures 213–216 |
+| DU6 | Unsafe divide uses upstream zero/infinity fallback rules, including the sign of a zero divisor. | `divide_unsafe` vendor grid, encoded IEEE-754 results |
+| DU7 | Multiplication normalizes factors as JS numbers, preserves exact integer nanos, and rounds fractional nanos ties away from zero. | `times` vendor grid, large payload and fractional-factor tests |
+
+
+Expanded Duration inputs share the existing decoder across all time consumers.
+
+| ID | Contract | Evidence |
+| --- | --- | --- |
+| DU8 | Bare numbers remain milliseconds; Nanos carries exact integer nanoseconds. Tuple/list inputs require exactly two non-bool numbers representing seconds and nanos. | `tests/test_duration_parity.py`; negative fixtures 217–222 |
+| DU9 | Component objects accumulate in upstream order. Truthiness skips NaN, but nullish micro/nano arithmetic preserves it when the nanos path is selected. | Pinned object scenarios in `duration_reference.ts` |
+| DU10 | Clock, timeout, Schedule and Cache use the same decoder for expanded inputs. | Live consumer tests in `tests/test_duration_parity.py`, driven by TestClock |
+
+Dict-only objects, rejection of bool/nonnumeric components, None for undefined, and invalid
+message number formatting remain open adaptations. List arity is checked at runtime.
+
+
+| ID | Duration ordering contract | Evidence |
+| --- | --- | --- |
+| DU11 | match_pair invokes one callback: original Duration objects for either infinity, floats for two Millis, otherwise integer nanos. Its result preserves all callback channels. | Pair oracle and `typetests/duration.py`; negative fixtures 223–226 |
+| DU12 | min/max return the first object on a tie. clamp selects bound objects on ties and maximum for inverted bounds; between is inclusive and false for inverted bounds. | Selection-identity grid in `tests/test_duration_parity.py` |
+| DU13 | Ordering functions take Duration values, without Input decoding; clamp/between bounds are keyword-only. | Negative fixtures 227–230 |
+
+
+| ID | Duration parts and ISO contract | Evidence |
+| --- | --- | --- |
+| DU14 | parts returns fresh mutable float fields, including negative zero for zero components of negative durations and signed infinity in every field for infinite durations. | Parts bit-pattern and independence oracle scenarios |
+| DU15 | format_iso keeps exact nanos, emits up to nine fractional digits and returns absence for infinity. Decimal output does not change Python's process-wide digit limit. | Huge and nonrepeating decimal-chunk cases in `tests/test_duration_parity.py` |
+| DU16 | from_iso accepts the pinned ASCII grammar, fractions only on the last time component, and returns Millis only for whole safe-integer milliseconds; other totals remain Nanos. | Malformed-input and normalization oracle; negative fixtures 231–235 |
+
+These contracts cover typed inputs. Non-string from_iso runtime coercion differs from JavaScript;
+Python rejects it statically and raises TypeError dynamically. Option representation stays partial.
+
+
+| ID | Duration representation contract | Evidence |
+| --- | --- | --- |
+| DU17 | str uses whole-Millis number text or exact decimal nanos; infinity has signed names. to_json returns a fresh tagged dict, with float millis or decimal-string nanos. | String/JSON and JSON wire vendor scenarios; type fixtures 236–238 |
+| DU18 | Equal finite Durations hash the same canonical nanosecond value, including equal Millis/Nanos pairs. Unequal values may collide; JS hash numbers are not promised. | Equality grid and equal-pair hash tests in `tests/test_duration_parity.py` |
+
+Inspect/repr, pipe and brand protocols remain open. Serialization is explicit through to_json;
+no global JSON encoder configuration is changed.
+
+## Core parity additions
+
+| ID | Contract | Evidence |
+| --- | --- | --- |
+| CE1 | Cause.map visits each Fail in order, retains duplicate reasons and returns a Fail-free cause unchanged. Combination deduplicates both inputs and preserves the nonempty side when the other is empty. | `tests/test_cause_exit_parity.py`, including combination identity regression |
+| CE2 | Synchronous exit functions inspect existing outcomes immediately; inherited Effect methods remain lazy. Success.value is read-only, including the shared empty aggregation value. | Cause/Exit vendor differential, runner round trip and public assignment rejection |
+| ER1 | New filtered recovery selects the first Fail through defect election; a miss preserves the original cause and callback failures cannot enter another handler. Source E is retained. | `tests/test_effect_composition_parity.py`, positive fixture and negative cases 259–263 |
+| CS1 | Captured context maps are immutable snapshots. Typed capture checks the selected stored key without building Reference defaults, but makes no static membership claim. Add preserves only input membership. | `tests/test_context_scope_core_parity.py`, negative cases 251 and 257–258 |
+| CS2 | use_scope restores the outer context before closing, passes the body's Exit, and retains cleanup failures. Scope.provide alone does not close. | Context/Scope vendor oracle and lifecycle tests |
+
+Explicit bindings close the generic-union construction path: raw `Tag.context` claims no
+membership, while `TagBinding` registers one concrete declaration and a matching service type.
+Generic factories pass the invariant binding instead of a generic tag class. Declaration checks
+reject generic tags, References and bindings, mixin subclass bypasses, and mutable keys.
+Bindings require resolved service annotations and the declaration's service spelling. Protocols
+are satisfied structurally; custom tag metaclasses are excluded. Same-key incompatible service
+types and explicit Any remain outside the guarantee. Proof: `tests/test_context_bindings.py`
+and `typetests/context_bindings.py`. Interruptor ordering and Python/JavaScript representation
+differences are not established by CE1/CE2.
+
+
+| ID | Collection and runner contract | Evidence |
+| --- | --- | --- |
+| FR1 | all preserves iterable positions and mapping keys; discard does not retain completed output values. Result mode converts typed failures while propagating defects and interruption. | `tests/test_fiber_core_parity.py`, vendor oracle and retention tests |
+| FR2 | join_all observes all targets and detaches on failure or cancellation without interrupting them. Explicit interrupt-all signals every target before awaiting cleanup. | Join observer-release and signal-order tests |
+| FR3 | Callback runners observe one Exit; synchronously finished roots invoke the callback before returning. Managed callbacks include layer-build errors. | Cold/warm/disposed and callback-order tests; `typetests/fiber_core.py` |
+| FR4 | Sync runners flush only their existing root dispatcher, without creating one for a parked fiber. A genuine park returns an AsyncFiberError defect carrying the live fiber; it does not imply cancellation or completed cleanup. | Sync vendor comparison, masked cleanup and foreign-thread tests |
+| FR5 | AsyncFiberError helpers bind the root and live invocation-owned traversal, race and shared-build work to a loop, hand off queued dispatcher work, and await completion or interruption. Unrelated daemon fibers retain their ownership. Asyncio resource registration requires a running loop; fibers already bound to another loop cannot be adopted. | Outside-loop handoff and loop-ownership tests |
+
+The caller owns a fiber exposed by AsyncFiberError. Start detached asynchronous work with
+an ambient loop so it can continue after a synchronous return. The formal model abstracts
+asyncio loop ownership; FR1–FR5 rely on bounded runtime comparisons and lifecycle tests.
+
+Bounded traversal reserves admission before running user code; nested completions record outcomes without refilling or publishing inside an active admission. This deliberately fixes a pinned upstream reentry bug that can execute an item twice and hide its failure. Both discard modes have regressions in `tests/test_fiber_core_parity.py`. The same suite checks observer removal after repeated Python task cancellation while masked cleanup remains parked. These ownership and admission properties are outside the formal model.
+
+Loop handoff first validates every reachable live dependency, then assigns ownership and selects reachable fibers’ tasks from built-in dispatcher batches in enqueue order. Any waiting managed request can reach the shared build, not only the request that created it. Queued starts retain their original dispatcher across scheduler changes. Rejected cross-loop adoption leaves the graph unchanged; custom dispatchers retain their own scheduling behavior. Regression evidence is in `tests/test_fiber_core_parity.py`; the model does not encode these guarantees.
+
+Handoff partitions a mixed built-in batch by task owner: queued starts of unrelated daemons stay queued and unbound, even when supervised work shares the same dispatcher. A later explicit handoff or interruption still reaches those starts. Selection preserves priority and FIFO within each batch. Adoption is sequential; simultaneous adoption attempts from different threads/loops are not covered. `_SyncBatch.take` and `Fiber.bind_current_loop` have explicit complexity ceilings because queue partition and whole-graph validation are reviewed ownership operations.
+
+Adopted built-in tasks stay in a per-loop ready queue owned by their original dispatcher. Both `flush()` on that loop and the scheduled callback drain that queue; repeated or reentrant flushes do not duplicate execution. Held tasks of unrelated fibers remain separate and can later be adopted on another loop. Priority/FIFO, flush-before-callback and later daemon handoff are pinned in `tests/test_fiber_core_parity.py`.

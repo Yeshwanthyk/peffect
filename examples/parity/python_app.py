@@ -17,9 +17,10 @@ from peffect import (
     Reference,
     Success,
     Tag,
+    TagBinding,
     acquire_release,
     attempt,
-    catch_tag,
+    catch_all,
     fail,
     gen,
     provide_layer,
@@ -89,16 +90,31 @@ class AuditorService:
 class Repo(Tag[RepoService], key="parity/Repo"): ...
 
 
+class RepoBinding(TagBinding[RepoService, Repo]): ...
+
+
 class Users(Tag[UsersService], key="parity/Users"): ...
+
+
+class UsersBinding(TagBinding[UsersService, Users]): ...
 
 
 class Notifier(Tag[NotifierService], key="parity/Notifier"): ...
 
 
+class NotifierBinding(TagBinding[NotifierService, Notifier]): ...
+
+
 class Greeter(Tag[GreeterService], key="parity/Greeter"): ...
 
 
+class GreeterBinding(TagBinding[GreeterService, Greeter]): ...
+
+
 class Auditor(Tag[AuditorService], key="parity/Auditor"): ...
+
+
+class AuditorBinding(TagBinding[AuditorService, Auditor]): ...
 
 
 TABLE = {1: "ann", 2: "bob"}
@@ -110,7 +126,7 @@ def lookup(user_id: int) -> User | None:
 
 
 RepoLive = Layer.effect(
-    Repo,
+    RepoBinding,
     acquire_release(
         record("repo.acquire").as_(RepoService(lookup)),
         lambda _, ex: record(f"repo.release:{exit_kind(ex)}"),
@@ -130,8 +146,10 @@ def make_users():
     return UsersService(get)
 
 
-UsersLive = Layer.effect(Users, make_users()).pipe(Layer.provide(RepoLive))
-NotifierLive = Layer.succeed(Notifier, NotifierService(lambda message: record(f"notify:{message}")))
+UsersLive = Layer.effect(UsersBinding, make_users()).pipe(Layer.provide(RepoLive))
+NotifierLive = Layer.succeed(
+    NotifierBinding, NotifierService(lambda message: record(f"notify:{message}"))
+)
 
 
 @gen
@@ -157,8 +175,8 @@ def make_auditor():
     return AuditorService(lambda user_id: users.get(user_id).map(lambda u: f"audited {u.id}"))
 
 
-GreeterLive = Layer.effect(Greeter, make_greeter())
-AuditorLive = Layer.effect(Auditor, make_auditor())
+GreeterLive = Layer.effect(GreeterBinding, make_greeter())
+AuditorLive = Layer.effect(AuditorBinding, make_auditor())
 
 
 def make_app(users: Layer[Users], notifier: Layer[Notifier]) -> Layer[Greeter | Auditor]:
@@ -180,8 +198,7 @@ def greet_user(req: UserRequest):
 
 def greet_or_guest(req: UserRequest) -> Effect[str, Never, Greeter]:
     return greet_user(req).pipe(
-        catch_tag(
-            UserNotFound,
+        catch_all(
             lambda e: record(f"recovered:UserNotFound:{e.user_id}").as_("hello guest"),
         )
     )

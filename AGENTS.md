@@ -34,13 +34,14 @@ change that needs a matching update to INVARIANTS B1–B3.
 ## Services (Context, Tag, Reference, provide)
 
 ```python
-class Users(Tag[UserRepo], key="app/Users"): ...  # one class per service, keyed by its string
+class Users(Tag[UserRepo], key="app/Users"): ...  # lookup identity
+class UsersBinding(TagBinding[UserRepo, Users]): ...  # typed provisioning
 class Level(Reference[str], key="app/Level"):     # a service with a default: never adds to R
     @classmethod
     def default(cls) -> str: return "info"
 
 repo = yield from Users()                  # R gains Users
-await run(provide(Users.context(repo) | Level.context("debug"))(program()))
+await run(provide(UsersBinding.context(repo) | Level.context("debug"))(program()))
 ```
 
 Mistakes this prevents (rows C1–C8 in `docs/INVARIANTS.md`):
@@ -49,8 +50,13 @@ Mistakes this prevents (rows C1–C8 in `docs/INVARIANTS.md`):
   one service at runtime, as upstream; raw context maps are keyed by `Users.key`, not the class.
 - Subclassing a concrete tag (`class Admins(Users)`) raises: a `Users` service could never
   answer an `Admins` request that the types would accept.
-- `Context(...)` can't be built directly; only `Tag.context` and `|` make one, so a
-  `Context[Users]` always holds a Users service. On `|`, the right side wins.
+- Use `UsersBinding.context(repo)` to prove membership and `Layer.succeed(UsersBinding, repo)`
+  or `Layer.effect(UsersBinding, effect)` to build typed layers. Raw `Users.context(repo)`
+  returns `Context[Never]`; it stores the value but cannot discharge Users from R.
+- Declare resolved, monomorphic service types before tags and reuse the service spelling in
+  their bindings. Tags have immutable keys and concrete tags cannot be subclassed. Protocol
+  service types work through structural conformance. On `|`, the right side wins.
+  Incompatible service types sharing a key remain outside the typed guarantee.
 - Don't widen R to make a call type-check, or `cast` it away. `provide` removes a tag only when
   R names it; a generic `R` is kept, which is correct, not a bug to work around.
 - A Reference default is built once per declaration (not per key) and shared by every run. Make it a value, not
@@ -161,3 +167,24 @@ style rules. Tests may inspect kernel internals; `@gen` bodies remain unannotate
 
 The library verifier's deeper-check table routes concurrency, type/API, retention and
 performance work. A skill is the runbook; its executable tests and scripts provide evidence.
+
+
+## Retry and Schedule
+
+Use `retry(effect, up_to(exponential("100 millis"), times=3), while_=is_transient)`
+from `peffect.retry` and `peffect.schedule`. `recurs(n)` allows n retries after the initial
+attempt. Allocate mutable schedule state inside its stepper effect so concurrent runs stay
+independent. Select retryable members of an error union with `while_`; the schedule must accept
+the full error input. Cancellation does not roll back an attempt's external effects.
+
+`repeat(effect, schedule)` returns the schedule output. Supplying an option, including explicit
+`None`, returns the last effect value. Use Clock/TestClock to prove attempt timing.
+See lesson 09 and the Schedule/retry rows in `docs/INVARIANTS.md`.
+
+## Cache
+
+Use `Cache[K, A, E].make(lookup=..., capacity=..., time_to_live=...)`; specialize the class
+so lookup lambdas retain their types. Construction requires the lookup's services; `get` does
+not. Concurrent callers share a lookup; the last departing waiter cancels it and awaits cleanup.
+`get_option` waits for a pending entry; `get_success` only inspects a completed success.
+Avoid requesting a key from within its own lookup. See lesson 10 and the Cache invariants.

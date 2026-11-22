@@ -17,7 +17,8 @@ th,td{border:1px solid var(--border);padding:4px 6px;text-align:left;vertical-al
 td.r{color:var(--destructive)} td.g{color:var(--success)}
 </style></head><body><div class="wrap">
 <h3>Lesson 4: services live on the fiber, and come back however the effect ends</h3>
-<div class="txt">A service is looked up by its tag’s explicit string key in the running fiber’s context. <code>yield from Users()</code> adds <code>Users</code> to R; <code>provide(Users.context(repo))</code> takes it out. <code>run</code> only accepts R = <code>Never</code>, so a forgotten service is a type error, not a crash at 3am.</div>
+<div class="txt">A service is looked up by its tag’s explicit string key in the running fiber’s context. <code>yield from Users()</code> adds <code>Users</code> to R; <code>provide(UsersBinding.context(repo))</code> takes it out. <code>run</code> only accepts R = <code>Never</code>, so a forgotten service is a type error, not a crash at 3am.</div>
+<div class="txt">Declare <code>class UsersBinding(TagBinding[UserRepo, Users]): ...</code> next to the tag. The binding proves membership; raw <code>Users.context(repo)</code> stores a value but returns <code>Context[Never]</code>. Layer factories likewise take the binding.</div>
 <div class="steps">
  <div class="box"><h4>1 · before</h4>context <code>{Users.key: a}</code><div class="stack"><div>…caller frames</div></div></div>
  <div class="box k"><h4>2 · install (one step)</h4><code>update_context</code> swaps in a read-only copy <code>{Users.key: b}</code> <b>and</b> pushes the restore frame inside one <code>WithFiber</code> callback. No interrupt can land between them.<div class="stack"><div class="new">RestoreContext({Users.key: a})</div><div>…caller frames</div></div></div>
@@ -28,7 +29,7 @@ td.r{color:var(--destructive)} td.g{color:var(--success)}
 <tr><th>you write</th><th>R</th><th>why</th></tr>
 <tr><td><code>yield from Users()</code></td><td>+ Users</td><td>a Tag: someone must provide it</td></tr>
 <tr><td><code>yield from Level()</code> (a Reference)</td><td>unchanged</td><td>it has a default, built once per class</td></tr>
-<tr><td class="g"><code>provide(Users.context(r) | Log.context(l))(p)</code></td><td>− Users, − Log</td><td>exact match first, then <code>T | R → R</code></td></tr>
+<tr><td class="g"><code>provide(UsersBinding.context(r) | LogBinding.context(l))(p)</code></td><td>− Users, − Log</td><td>exact match first, then <code>T | R → R</code></td></tr>
 <tr><td><code>provide(ctx)(p)</code> where p's R is a type variable</td><td>kept</td><td>Python has no <code>Exclude</code>; keeping it is sound</td></tr>
 <tr><td class="r"><code>await run(p)</code> with Users left in R</td><td colspan="2">pyright error (should_fail 5–7)</td></tr>
 <tr><td class="r"><code>Context({Users.key: x}, …)</code>, <code>class Admins(Users)</code>, <code>fiber.context = …</code></td><td colspan="2">refused: no public constructor; concrete tags are final (nominal static requirements); context is read-only</td></tr>

@@ -74,6 +74,7 @@ from peffect import (
     Some,
     Success,
     Tag,
+    TagBinding,
     TimeoutError,
     die,
     ensuring,
@@ -671,6 +672,9 @@ async def test_source_interrupting_the_racing_fiber_interrupts_every_racer():
 class Region(Tag[str], key="race-test/Region"): ...
 
 
+class RegionBinding(TagBinding[str, Region]): ...
+
+
 async def test_source_racers_see_the_callers_context_and_run_as_daemons():
     """Source-derived: forkUnsafe(parent, effect, true, true) (:1734) copies the parent's context
     and adds no parent link; a racer's own `provide` does not leak to the caller."""
@@ -679,7 +683,7 @@ async def test_source_racers_see_the_callers_context_and_run_as_daemons():
     def racer():
         region: str = yield from Region()
         parent: Fiber[Any, Any] | None = yield from WithFiber(lambda f: succeed(f.parent))
-        inner: str = yield from provide(Region.context("inner"))(Region().use())
+        inner: str = yield from provide(RegionBinding.context("inner"))(Region().use())
         return region, parent is None, inner
 
     @gen
@@ -688,7 +692,7 @@ async def test_source_racers_see_the_callers_context_and_run_as_daemons():
         after: str = yield from Region()
         return got, after
 
-    result = await guarded(provide(Region.context("outer"))(program()))
+    result = await guarded(provide(RegionBinding.context("outer"))(program()))
     assert result == (("outer", True, "inner"), "outer")
 
 
@@ -841,7 +845,13 @@ async def test_timeout_or_else_slow_fallback_cannot_let_the_original_source_win_
 class SourceService(Tag[dict[str, str]], key="timeout-test/SourceService"): ...
 
 
+class SourceServiceBinding(TagBinding[dict[str, str], SourceService]): ...
+
+
 class FallbackService(Tag[dict[str, str]], key="timeout-test/FallbackService"): ...
+
+
+class FallbackServiceBinding(TagBinding[dict[str, str], FallbackService]): ...
 
 
 class Local(Reference[str], key="timeout-test/Local"):
@@ -878,8 +888,8 @@ async def test_timeout_or_else_source_and_fallback_inherit_caller_context():
         return value
 
     ctx = (
-        SourceService.context(source_service)
-        | FallbackService.context(fallback_service)
+        SourceServiceBinding.context(source_service)
+        | FallbackServiceBinding.context(fallback_service)
         | Local.context("parent-local")
     )
     result = await guarded(provide(ctx)(program()))

@@ -45,6 +45,7 @@ from peffect import (
     Scope,
     Success,
     Tag,
+    TagBinding,
     acquire_release,
     acquire_use_release,
     add_finalizer,
@@ -78,6 +79,9 @@ VOID: Effect[None, Never, Never] = succeed(None)
 
 
 class ATag(Tag[str], key="ATag"): ...
+
+
+class ATagBinding(TagBinding[str, ATag]): ...
 
 
 def has_interrupts(ex: Exit[Any, Any] | None) -> bool:
@@ -129,7 +133,7 @@ async def test_acquire_release_supports_release_dependencies():
                 ATag().use().flat_map(lambda _: sync(lambda: flags.__setitem__("release", True)))
             ),
         )
-        yield from Scope.provide(s)(provide(ATag.context("A"))(resource))
+        yield from Scope.provide(s)(provide(ATagBinding.context("A"))(resource))
         yield from Scope.close(s, Success(None))
 
     await run(program())
@@ -337,8 +341,8 @@ async def test_source_finalizer_captures_registration_context_and_close_exit(api
             if api == "add_finalizer"
             else acquire_release(succeed("resource"), lambda _a, ex: finalizer(ex))
         )
-        yield from Scope.provide(s)(provide(ATag.context("acquired"))(registration))
-        yield from provide(ATag.context("closing"))(Scope.close(s, closing))
+        yield from Scope.provide(s)(provide(ATagBinding.context("acquired"))(registration))
+        yield from provide(ATagBinding.context("closing"))(Scope.close(s, closing))
 
     await run(program())
     assert len(seen) == 1

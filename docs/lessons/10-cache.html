@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Cache: who owns a lookup in flight?</title>
+<style>
+body{font:16px/1.55 system-ui;max-width:960px;margin:40px auto;padding:0 24px;color:#172033;background:#f6f8fb}h1{font-size:32px}h2{margin-top:32px}pre{background:#172033;color:#e4eaf5;padding:20px;overflow:auto;border-radius:10px}table{border-collapse:collapse;width:100%;background:white}th,td{text-align:left;vertical-align:top;padding:12px;border-bottom:1px solid #dce3ed}.states{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.state{border:2px solid #607798;border-radius:12px;background:white;padding:18px;flex:1;min-width:170px}.state strong{display:block}.note{border-left:4px solid #307a89;padding:12px 18px;background:#e7f2f4}code{font-family:ui-monospace,monospace}
+</style></head><body>
+<h1>Cache: who owns a lookup in flight?</h1>
+<p>A Cache remembers the Exit of <code>lookup(key)</code>, successes and failures alike, for a bounded number of keys. Callers that ask for the same key while its lookup runs share that one lookup. Callers of different keys don’t wait for each other.</p>
+<pre>cache = yield from Cache[str, Metadata, NotFound].make(
+    lookup=fetch_metadata, capacity=256, time_to_live="5 minutes"
+)
+metadata = yield from cache.get(document_id)  # one lookup per key, shared
+yield from cache.invalidate(document_id)       # the next get looks up again</pre>
+<p>Parametrize the class at <code>make</code>. Pyright binds a bare <code>Cache.make</code>’s parameters to Unknown before it reads the lookup, so strict mode rejects it rather than inferring. The lookup’s R is required where the cache is made, because the lookup runs with the services present there, merged under each caller’s own (the caller’s win). <code>get</code> needs no R.</p>
+<h2>One generation per miss</h2>
+<div class="states" aria-label="Cache entry lifecycle"><div class="state"><strong>Absent</strong>A <code>get</code> misses.</div><span>→ publish, count caller →</span><div class="state"><strong>Pending</strong>Lookup fiber runs.<br>Waiters counted.</div><span>→ fiber publishes →</span><div class="state"><strong>Stored</strong>Exit and expiry only.<br>Fiber released.</div><span>→ TTL / LRU / invalidate →</span><div class="state"><strong>Absent</strong>Next <code>get</code> starts a new generation.</div></div>
+<p>The miss check, publishing the pending entry and counting the caller happen in one masked step, so a second caller either sees the entry and joins it, or arrives after it is gone. The lookup is then forked as a daemon with <code>fork_daemon(..., on_exit=commit)</code>. The callback is registered before the child starts, so it fires exactly once when the lookup fiber publishes, after its supervised children end, even if it finished synchronously or was interrupted before its queued start. <code>commit</code> stores the Exit, stamps the TTL, drops the fiber, then wakes the waiters. Capacity is enforced after the fork, so a result that is not kept never evicts an older key.</p>
+<table><tr><th>Event</th><th>What happens</th></tr>
+<tr><td>Lookup succeeds or fails</td><td>Stored at the instant the lookup fiber publishes, with TTL measured from then, however late a waiter wakes. Every waiter gets the same Exit.</td></tr>
+<tr><td>Lookup is interrupted</td><td>Removed; nothing cached. The next <code>get</code> looks up again.</td></tr>
+<tr><td>One waiter of several is interrupted</td><td>It leaves; the lookup keeps running for the others.</td></tr>
+<tr><td>The last waiter is interrupted in the same instant the lookup publishes</td><td>The result is already committed and stays cached.</td></tr>
+<tr><td>The last waiter is interrupted</td><td>It detaches the entry from the map, then interrupts the lookup and waits for its finalizers. A new caller starts a fresh generation rather than joining the abandoned one.</td></tr>
+<tr><td><code>invalidate</code> or <code>set</code> during a lookup</td><td>The running lookup still answers its waiters but can no longer write the map: removal checks the entry’s identity.</td></tr>
+<tr><td>The Clock raises while the TTL is stamped</td><td>Waiters still get the lookup’s Exit; nothing is cached; the error goes to the loop’s exception handler.</td></tr>
+<tr><td>Capacity exceeded</td><td>Least recently used keys are dropped, pending ones included; their waiters still get the result.</td></tr></table>
+<h2>Reading without looking up</h2>
+<p><code>get_option</code> waits on a pending key and returns <code>Some(value)</code>, None when absent, and fails with a cached failure. <code>get_success</code> never waits and only reports a stored success. <code>has</code> does not change LRU order; <code>get</code> does. <code>keys</code> prunes expired entries; <code>size</code> counts them until pruned.</p>
+<div class="note">Time comes from the caller’s Clock, as everywhere in peffect. A Clock the lookup provides to itself doesn’t move the cache’s expiry. Under <code>TestClock.layer()</code>, <code>TestClock.adjust</code> expires entries.</div>
+<h2>Mistakes this prevents</h2>
+<ul>
+<li>Calling <code>cache.get(key)</code> from inside that key’s own lookup, or from a fiber the lookup supervises, dies with RuntimeError instead of waiting on itself forever. A cycle through daemon fibers is not detected.</li>
+<li>A lookup that raises while building its effect is a defect, and nothing is cached.</li>
+<li>A <code>Cache(...)</code> constructed directly raises TypeError; use <code>make</code>.</li>
+</ul>
+<h2>Limits</h2>
+<p>Not ported: <code>make_with</code> (key- or Exit-dependent TTL), <code>refresh</code>, <code>invalidate_when</code>, <code>values</code>, <code>entries</code>. TTL is read from the Clock the creating <code>get</code> saw; upstream reads the creating fiber’s Clock at exit. While a lookup runs synchronously its pending entry is already in the map, so another fiber woken by it joins that lookup; upstream inserts after the fork.</p>
+<p>Evidence: upstream ports of Cache.test.ts cited by line, operation-boundary interrupt sweeps for one and two waiters, a second-miss sweep proving one lookup per generation, weak-reference retention checks, <code>fork_daemon</code> observer tests in <code>tests/test_fork_observer.py</code>, and isolated-copy mutations of the ownership steps that each turn a test red. See <code>tests/test_cache.py</code> and <code>tests/test_cache_interleavings.py</code>.</p>
+</body></html>

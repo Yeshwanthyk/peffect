@@ -12,18 +12,35 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import itertools
+import logging
 import math
 import sys
-from collections.abc import Callable, Iterable, Iterator
-from typing import Any, Final, Generic, Literal, Never, Protocol, TypeVar, final
-from weakref import WeakKeyDictionary
+from builtins import all as _all
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from operator import itemgetter
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    Final,
+    Generic,
+    Literal,
+    Never,
+    Protocol,
+    TypeVar,
+    cast,
+    final,
+    overload,
+)
+from weakref import WeakKeyDictionary, WeakSet
 
+import peffect.result as _result
 from peffect.cause import Cause, Interrupt
 from peffect.core import (
     ANY,
     EMPTY_CONTEXT,
     ERR,
     OK,
+    STACK_FRAME_KEY,
     UNIT,
     AnyEffect,
     Async,
@@ -40,8 +57,11 @@ from peffect.core import (
     Sync,
     Then,
     WithFiber,
-    uninterruptible,
+    append_interrupts,
 )
+
+if TYPE_CHECKING:
+    from peffect.context import Context
 
 A_co = TypeVar("A_co", covariant=True)
 E_co = TypeVar("E_co", covariant=True)
@@ -58,6 +78,7 @@ _SCHEDULER_KEY = "effect/Scheduler"
 _MAX_OPS_KEY = "effect/Scheduler/MaxOpsBeforeYield"
 _PREVENT_YIELD_KEY = "effect/Scheduler/PreventSchedulerYield"
 _MAX_OPS_DEFAULT = 2048
+_MAX_INLINE_STEPS: Final = 32  # maxInlineSteps, internal/effect.ts:841
 
 
 # ================================================================================================
@@ -86,6 +107,77 @@ def _call_soon(task: Task) -> Task:
     return asyncio.get_running_loop().call_soon(task).cancel
 
 
+type _Buckets = list[tuple[int, list[Task]]]
+
+
+def _queue_task(buckets: _Buckets, task: Task, priority: int) -> None:
+    index = next((i for i, (p, _) in enumerate(buckets) if p > priority), len(buckets))
+    if index and buckets[index - 1][0] == priority:
+        buckets[index - 1][1].append(task)
+    else:
+        buckets.insert(index, (priority, [task]))
+
+
+def _run_tasks(buckets: _Buckets) -> None:
+    fatal: BaseException | None = None
+    for _, tasks in buckets:
+        for task in tasks:
+            try:
+                task()
+            except BaseException as error:
+                reported = _report_task_error(error)
+                if fatal is None:
+                    fatal = reported
+    if fatal is not None:
+        raise fatal
+
+
+class _OwnedStart:
+    """A start belongs to the new fiber even while queued on its spawner's dispatcher."""
+
+    __slots__ = ("owner", "task")
+
+    def __init__(self, owner: int, task: Task) -> None:
+        self.owner = owner
+        self.task: Task | None = task
+
+    def __call__(self) -> None:
+        task = self.task
+        if task is not None:
+            task()
+
+
+_sync_batch_order = itertools.count()
+
+
+class _SyncBatch:
+    """Work queued outside asyncio by one built-in sync-runner dispatcher."""
+
+    __slots__ = ("buckets", "order")
+
+    def __init__(self) -> None:
+        self.order = next(_sync_batch_order)
+        self.buckets: _Buckets = []
+
+    def take(self, owners: set[int], dispatcher_owner: int | None) -> _Buckets:
+        taken: _Buckets = []
+        kept: _Buckets = []
+        for priority, tasks in self.buckets:
+            selected: list[Task] = []
+            remaining: list[Task] = []
+            for task in tasks:
+                if isinstance(task, _OwnedStart) and task.task is None:
+                    continue
+                owner = task.owner if isinstance(task, _OwnedStart) else dispatcher_owner
+                (selected if owner in owners else remaining).append(task)
+            if selected:
+                taken.append((priority, selected))
+            if remaining:
+                kept.append((priority, remaining))
+        self.buckets = kept
+        return taken
+
+
 @final
 class MixedScheduler:
     """The default scheduler: yield after MaxOpsBeforeYield ops, run each dispatcher's queue as
@@ -93,21 +185,24 @@ class MixedScheduler:
     returns its canceller. Platform adaptation: asyncio has no microtask queue, so "sync" mode
     also arms with ``loop.call_soon``; the mode is only reported."""
 
-    __slots__ = ("execution_mode", "set_immediate")
+    __slots__ = ("_hold_outside_loop", "execution_mode", "set_immediate")
 
     def __init__(
         self,
         execution_mode: Literal["sync", "async"] = "async",
         set_immediate: Callable[[Task], Task] | None = None,
+        *,
+        _hold_outside_loop: bool = False,
     ) -> None:
         self.execution_mode: Literal["sync", "async"] = execution_mode
         self.set_immediate = set_immediate or _call_soon
+        self._hold_outside_loop = _hold_outside_loop
 
     def should_yield(self, fiber: Fiber[Any, Any]) -> bool:
         return fiber.current_op_count >= fiber.context.get(_MAX_OPS_KEY, _MAX_OPS_DEFAULT)
 
     def make_dispatcher(self) -> SchedulerDispatcher:
-        return _MixedDispatcher(self.set_immediate)
+        return _MixedDispatcher(self.set_immediate, self._hold_outside_loop)
 
 
 @final
@@ -115,47 +210,92 @@ class _MixedDispatcher:
     """MixedSchedulerDispatcher (Scheduler.ts:119-145, :217-271): priority buckets, one armed
     batch at a time. A task scheduled while a batch runs waits for the next batch."""
 
-    __slots__ = ("_buckets", "_running", "_set_immediate")
+    __slots__ = ("_buckets", "_ready", "_running", "_set_immediate", "held", "owner")
 
-    def __init__(self, set_immediate: Callable[[Task], Task]) -> None:
-        self._buckets: list[tuple[int, list[Task]]] = []
+    def __init__(self, set_immediate: Callable[[Task], Task], hold_outside_loop: bool) -> None:
+        self._buckets: _Buckets = []
         self._running: Task | None = None
         self._set_immediate = set_immediate
+        self.held: _SyncBatch | None = None
+        self.owner: int | None = None
+        self._ready: WeakKeyDictionary[asyncio.AbstractEventLoop, _MixedDispatcher] | None = (
+            WeakKeyDictionary() if hold_outside_loop else None
+        )
+
+    @property
+    def hold_outside_loop(self) -> bool:
+        return self._ready is not None
 
     def schedule_task(self, task: Task, priority: int) -> None:
-        buckets = self._buckets
-        index = next((i for i, (p, _) in enumerate(buckets) if p > priority), len(buckets))
-        if index and buckets[index - 1][0] == priority:
-            buckets[index - 1][1].append(task)
-        else:
-            buckets.insert(index, (priority, [task]))
+        if self._ready is None:
+            _queue_task(self._buckets, task, priority)
+            self._arm()
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            if self.held is None:
+                self.held = _SyncBatch()
+            _queue_task(self.held.buckets, task, priority)
+            return
+        self._ready_on(loop).schedule_task(task, priority)
+
+    def _ready_on(self, loop: asyncio.AbstractEventLoop) -> _MixedDispatcher:
+        # Each loop shares one flushable queue for adopted and newly scheduled work.
+        ready = self._ready
+        assert ready is not None
+        queue = ready.get(loop)
+        if queue is None:
+            queue = ready[loop] = _MixedDispatcher(self._set_immediate, False)
+        return queue
+
+    def adopt_sync_tasks(self, loop: asyncio.AbstractEventLoop, owners: set[int]) -> None:
+        held = self.held
+        if held is None:
+            return
+        taken = held.take(owners, self.owner)
+        if not held.buckets:
+            self.held = None
+        if taken:
+            queue = self._ready_on(loop)
+            queue._buckets = sorted(queue._buckets + taken, key=itemgetter(0))
+            queue._arm()
+
+    def _arm(self) -> None:
         if self._running is None:
             self._running = self._set_immediate(self._after_scheduled)
 
     def _after_scheduled(self) -> None:
         self._running = None
-        self._run_tasks()
+        self._drain()
 
-    def _run_tasks(self) -> None:
+    def _drain(self) -> None:
         buckets, self._buckets = self._buckets, []
-        fatal: BaseException | None = None
-        for _, tasks in buckets:
-            for task in tasks:
-                try:
-                    task()
-                except BaseException as error:
-                    reported = _report_task_error(error)
-                    if fatal is None:
-                        fatal = reported
-        if fatal is not None:
-            raise fatal
+        _run_tasks(buckets)
 
     def flush(self) -> None:
+        ready = self._ready
+        if ready is None:
+            self._flush_ready()
+            return
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            # The initial synchronous runner can drive work before any loop adopts it.
+            while self.held is not None:
+                held, self.held = self.held, None
+                _run_tasks(held.buckets)
+            return
+        queue = ready.get(loop)
+        if queue is not None:
+            queue._flush_ready()
+
+    def _flush_ready(self) -> None:
         while self._buckets:
             if self._running is not None:
                 self._running()
                 self._running = None
-            self._run_tasks()
+            self._drain()
 
 
 def _report_task_error(error: BaseException) -> BaseException | None:
@@ -196,11 +336,13 @@ class Fiber(Generic[A_co, E_co]):
         "_exit",
         "_fatal",
         "_loop",
+        "_loop_dependents",
         "_observers",
         "_parent",
         "_parked",
         "_python_context",
         "_scheduler",
+        "_startup",
         "_yield_at",
         "children",
         "current_op_count",
@@ -229,10 +371,12 @@ class Fiber(Generic[A_co, E_co]):
             self._loop: asyncio.AbstractEventLoop | None = asyncio.get_running_loop()
         except RuntimeError:
             self._loop = None
+        self._loop_dependents: WeakSet[Fiber[Any, Any]] | None = None
         self._fatal: BaseException | None = None
         self._observers: list[Observer] = []
         self._auto_yielded = False  # this slice resumes a budget yield: run one op unchecked
         self._dispatcher: SchedulerDispatcher | None = None
+        self._startup: tuple[_MixedDispatcher, _OwnedStart] | None = None
         self._scheduler: SchedulerService | None = None
         self._context = context
         self._read_scheduler()
@@ -242,7 +386,10 @@ class Fiber(Generic[A_co, E_co]):
 
     @property
     def context(self) -> ContextMap:
-        """The services this fiber sees. Read-only: change it with update_context."""
+        """The services this fiber sees. Read-only: change it with update_context.
+
+        A completed peffect handle retains its context. Effect v4 clears it on publication.
+        """
         return self._context
 
     def swap_context(self, context: ContextMap) -> ContextMap:
@@ -274,7 +421,10 @@ class Fiber(Generic[A_co, E_co]):
         """Made on first use and kept until the scheduler changes (internal/effect.ts:567-570)."""
         if self._dispatcher is None:
             assert self._scheduler is not None
-            self._dispatcher = self._scheduler.make_dispatcher()
+            dispatcher = self._scheduler.make_dispatcher()
+            if isinstance(dispatcher, _MixedDispatcher):
+                dispatcher.owner = self.id
+            self._dispatcher = dispatcher
         return self._dispatcher
 
     # -- the run loop ------------------------------------------------------------------------------
@@ -368,6 +518,24 @@ class Fiber(Generic[A_co, E_co]):
         assert self._scheduler is not None
         return self._scheduler.should_yield(self)
 
+    def succeed_with(self, value: Any) -> AnyEffect | None:
+        """Kernel only: a continuation's value goes on to the next continuation without a loop
+        top. Each hop counts as an operation, and every 32nd returns ``Success`` to the loop
+        instead, which bounds the nesting (succeedWith, internal/effect.ts:762-768)."""
+        ops = self.current_op_count = self.current_op_count + 1
+        if ops % _MAX_INLINE_STEPS == 0:
+            return Success(value)
+        return self.continue_with(value)
+
+    def continue_with(self, value: Any) -> AnyEffect | None:
+        """Kernel only: pass a value produced in this operation to the next continuation, or
+        deliver a deferred interrupt instead (getCont, internal/effect.ts:737-743). Not counted:
+        Sync calls it directly, as upstream (:1033-1042)."""
+        if self._deferred and self.interruptible:
+            return Failure(self.take_interrupt())
+        k = self._pop(ok=True)
+        return k.on_ok(value, self) if k is not None else self._done(Success(value))
+
     def _pop(self, ok: bool) -> Frame | None:
         """Pop to the next frame that handles this outcome; on_any runs on every frame popped."""
         want = OK if ok else ERR
@@ -399,6 +567,65 @@ class Fiber(Generic[A_co, E_co]):
     def _park(self, park: Park) -> None:
         self._parked = park
 
+    def loop_is_unbound(self) -> bool:
+        return self._loop is None
+
+    def bind_current_loop(self) -> None:
+        """Bind the live work started by a sync invocation to its caller's loop."""
+        loop = asyncio.get_running_loop()
+        pending: list[Fiber[Any, Any]] = [self]
+        live: set[Fiber[Any, Any]] = set()
+        while pending:
+            fiber = pending.pop()
+            if fiber in live or fiber._exit is not None:
+                continue
+            if fiber._loop is not None and fiber._loop is not loop:
+                raise RuntimeError("Fiber is owned by another asyncio loop")
+            live.add(fiber)
+            pending.extend(fiber.children)
+            if fiber._loop_dependents is not None:
+                pending.extend(fiber._loop_dependents)
+
+        # Validate the whole graph before publishing any ownership or scheduling any work.
+        for fiber in live:
+            fiber._loop = loop
+            fiber._loop_dependents = None
+        owners = {fiber.id for fiber in live}
+        held = {item for fiber in live for item in fiber._sync_dispatchers()}
+        for _, dispatcher in sorted(held, key=lambda item: item[0]):
+            dispatcher.adopt_sync_tasks(loop, owners)
+
+    def _sync_dispatchers(self) -> Iterator[tuple[int, _MixedDispatcher]]:
+        # A queued fork starts on the spawner's dispatcher, before its own exists.
+        startup = self._startup[0] if self._startup is not None else None
+        for dispatcher in (startup, self._dispatcher):
+            if isinstance(dispatcher, _MixedDispatcher) and dispatcher.held is not None:
+                yield dispatcher.held.order, dispatcher
+
+    def schedule_start(self, dispatcher: SchedulerDispatcher, eff: AnyEffect) -> None:
+        def start() -> None:
+            self._startup = None
+            self.evaluate(eff)
+
+        if isinstance(dispatcher, _MixedDispatcher) and dispatcher.hold_outside_loop:
+            queued = _OwnedStart(self.id, start)
+            self._startup = dispatcher, queued
+            dispatcher.schedule_task(queued, 0)
+        else:
+            dispatcher.schedule_task(start, 0)
+
+    def flush_dispatcher(self) -> None:
+        """Flush queued work without constructing a dispatcher for a parked fiber."""
+        if self._dispatcher is not None:
+            self._dispatcher.flush()
+
+    def add_loop_dependent(self, fiber: Fiber[Any, Any]) -> None:
+        """Track detached work for loop handoff without changing its lifetime owner."""
+        if fiber.exit is None and (self._loop is None or fiber._loop is not self._loop):
+            if self._loop_dependents is None:
+                self._loop_dependents = WeakSet()
+            self._loop_dependents.add(fiber)
+
     def resume_async(self, park: Park, eff: AnyEffect) -> None:
         """Marshal to the owning loop before claiming the registration's Park."""
         owner = self._loop
@@ -420,14 +647,20 @@ class Fiber(Generic[A_co, E_co]):
 
     # -- interruption ------------------------------------------------------------------------------
 
-    def interrupt_unsafe(self, by: int | None = None) -> None:
+    def interrupt_unsafe(
+        self, by: int | None = None, annotations: Context[Never] | None = None
+    ) -> None:
         """Ask the fiber to stop. If it is interruptible and not running (parked, queued, or not
         started yet), the interrupt runs now, before this returns (internal/effect.ts:590-611);
         use `interrupt()` to also wait for a running or masked fiber."""
         if self._exit is not None:
             return
-        cause = Cause.interrupt(by)
-        self.interrupted = cause if self.interrupted is None else self.interrupted + cause
+        cause = self.annotate_failure(Cause.interrupt(by))
+        if annotations is not None:
+            cause = cause.annotate(annotations)
+        self.interrupted = (
+            cause if self.interrupted is None else append_interrupts(self.interrupted, cause)
+        )
         if self.running or not self.interruptible:
             self._deferred = True  # picked up at the next step, or when the mask ends
         else:
@@ -438,6 +671,15 @@ class Fiber(Generic[A_co, E_co]):
         is delivered once however it is picked up (loop top, mask end, unwind, parked wake)."""
         self._deferred = False
         return self.interrupted or Cause.interrupt()
+
+    def annotate_failure[E](self, cause: Cause[E]) -> Cause[E]:
+        """Capture the active frame before an unwind restores the surrounding context."""
+        frame = self.context.get(STACK_FRAME_KEY)
+        if frame is None:
+            return cause
+        from .scheduler import StackTrace
+
+        return cause.annotate(StackTrace.context(frame))
 
     def _interrupt_now(self) -> None:
         if self._parked is not None:
@@ -455,25 +697,36 @@ class Fiber(Generic[A_co, E_co]):
         """
         if self._ending is not None:  # back from waiting: Success, or the interrupt that landed
             ending = self._ending
-            if isinstance(exit_, Failure):
-                exit_ = Failure(
-                    ending.cause + exit_.cause if isinstance(ending, Failure) else exit_.cause
-                )
-            else:
+            if isinstance(exit_, Success):
                 exit_ = ending
+            elif isinstance(ending, Failure):
+                cause = exit_.cause
+                # Only a defect in the wait itself needs general Cause combination.
+                combined = (
+                    append_interrupts(ending.cause, cause)
+                    if _all(isinstance(reason, Interrupt) for reason in cause.reasons)
+                    else ending.cause + cause
+                )
+                exit_ = Failure(combined)
         live = [c for c in self.children if c._exit is None]
         if not live:
             self._publish(exit_)
             return None
         self._ending = exit_
+        annotations = _interruptor_annotations(self)
         for c in live:
-            c.interrupt_unsafe(self.id)
+            c.interrupt_unsafe(self.id, annotations)
         return _await_all(live)
 
     def _publish(self, exit_: Exit[Any, Any]) -> None:
         if self._exit is not None:
             return
         self._exit = exit_
+        startup, self._startup = self._startup, None
+        if startup is not None:
+            # An interrupt can publish before the held startup has been claimed.
+            _, queued = startup
+            queued.task = None
         if self._parent is not None:  # cleared before observers run (internal/effect.ts:652-655)
             self._parent.children.discard(self)
             self._parent = None
@@ -484,23 +737,25 @@ class Fiber(Generic[A_co, E_co]):
     def _notify_observer(self, cb: Observer, exit_: Exit[Any, Any]) -> None:
         try:
             cb(exit_)
+        except (KeyboardInterrupt, SystemExit) as error:
+            self._fatal = error
         except BaseException as error:
-            if isinstance(error, (KeyboardInterrupt, SystemExit)):
-                self._fatal = error
-            elif self._loop is not None:
-                try:
-                    self._loop.call_exception_handler(
-                        {
-                            "message": "peffect fiber observer failed",
-                            "exception": error,
-                            "fiber": self,
-                        }
-                    )
-                except BaseException as reporting_error:
-                    if self._fatal is None:
-                        self._fatal = reporting_error
-            else:
+            if self._loop is None and not isinstance(error, Exception):
                 raise
+            message = "peffect fiber observer failed"
+            try:
+                if self._loop is None:
+                    logging.getLogger("asyncio").error(message, exc_info=error)
+                else:
+                    self._loop.call_exception_handler(
+                        {"message": message, "exception": error, "fiber": self}
+                    )
+            except Exception:
+                # Reporting is best-effort; it must not poison reentrant observers.
+                pass
+            except BaseException as reporting_error:
+                if self._fatal is None:
+                    self._fatal = reporting_error
 
     @property
     def exit(self) -> Exit[A_co, E_co] | None:
@@ -546,11 +801,16 @@ class Fiber(Generic[A_co, E_co]):
     def interrupt(self) -> Effect[None, Never, Never]:
         """Interrupt and wait until it has finished (its finalizers have run)."""
 
-        def go(me: Fiber[Any, Any]) -> AnyEffect:
-            self.interrupt_unsafe(me.id)
-            return self.await_().as_(None)
+        return WithFiber(lambda me: _interrupt_one(self, me.id, me))
 
-        return WithFiber(go)
+
+def _interruptor_annotations(fiber: Fiber[object, object]) -> Context[Never] | None:
+    frame = fiber.context.get(STACK_FRAME_KEY)
+    if frame is None:
+        return None
+    from .scheduler import InterruptorStackTrace
+
+    return InterruptorStackTrace.context(frame)
 
 
 def await_all[A, E](fibers: Iterable[Fiber[A, E]]) -> Effect[list[Exit[A, E]], Never, Never]:
@@ -594,18 +854,150 @@ def await_all[A, E](fibers: Iterable[Fiber[A, E]]) -> Effect[list[Exit[A, E]], N
     return Async(register)
 
 
+def join_all[A = Never, E = Never](fibers: Iterable[Fiber[A, E]]) -> Effect[list[A], E, Never]:
+    """Observe all targets at once. Return values in input order, or the first observed failure.
+
+    Neither a failure nor cancellation interrupts the targets (internal/effect.ts:921-958).
+    """
+
+    def register(resume: Resume[list[A], E, Never]) -> AnyEffect | None:
+        targets = list(fibers)
+        if not targets:
+            resume(Success([]))
+            return None
+
+        out = cast("list[A]", [None] * len(targets))
+        removes: list[Callable[[], None]] = []
+        remaining = len(targets)
+        stopped = False
+
+        def detach() -> None:
+            nonlocal stopped
+            stopped = True
+            for remove in removes:
+                remove()
+            removes.clear()
+
+        def observe(index: int) -> Callable[[Exit[A, E]], None]:
+            def done(exit_: Exit[A, E]) -> None:
+                nonlocal remaining
+                if stopped:
+                    return
+                if isinstance(exit_, Failure):
+                    detach()
+                    resume(exit_)
+                    return
+                out[index] = exit_.value
+                remaining -= 1
+                if remaining == 0:
+                    detach()
+                    resume(Success(out))
+
+            return done
+
+        for index, target in enumerate(targets):
+            done = observe(index)
+            exit_ = target.exit
+            if exit_ is None:
+                removes.append(target.add_observer(done))
+            else:
+                done(exit_)
+                if stopped:
+                    break
+        return None if stopped else Sync(detach)
+
+    return Async(register)
+
+
+@overload
+def interrupt_as[A, E](
+    fiber: Fiber[A, E], by: int | None, annotations: Context[Never] | None = None
+) -> Effect[None, Never, Never]: ...
+@overload
+def interrupt_as(
+    fiber: int | None, annotations: Context[Never] | None = None, /
+) -> Callable[[Fiber[object, object]], Effect[None, Never, Never]]: ...
+@overload
+def interrupt_as(
+    by: int | None, /, *, annotations: Context[Never] | None
+) -> Callable[[Fiber[object, object]], Effect[None, Never, Never]]: ...
+def interrupt_as(
+    fiber: Fiber[object, object] | int | None,
+    by: int | Context[Never] | None = None,
+    annotations: Context[Never] | None = None,
+) -> (
+    Effect[None, Never, Never]
+    | Callable[[Fiber[object, object]], Effect[None, Never, Never]]
+):
+    """Signal one target with an explicit interruptor and wait for its cleanup."""
+    from .context import Context
+
+    if isinstance(fiber, Fiber):
+        if by is not None and not isinstance(by, int):
+            raise TypeError("the interruptor must be an int or None")
+        return WithFiber(lambda parent: _interrupt_one(fiber, by, parent, annotations))
+
+    if isinstance(by, Context):
+        annotations = by
+
+    def apply(target: Fiber[object, object], /) -> Effect[None, Never, Never]:
+        return WithFiber(lambda parent: _interrupt_one(target, fiber, parent, annotations))
+
+    return apply
+
+
+def _interrupt_one(
+    target: Fiber[object, object], by: int | None, parent: Fiber[object, object],
+    annotations: Context[Never] | None = None,
+) -> Effect[None, Never, Never]:
+    requester = _interruptor_annotations(parent)
+    if requester is not None:
+        annotations = requester if annotations is None else requester | annotations
+    target.interrupt_unsafe(by, annotations)
+    return target.await_().as_(None)
+
+
 def interrupt_all[A, E](fibers: Iterable[Fiber[A, E]]) -> Effect[None, Never, Never]:
     """Signal every target with the executing caller's id before awaiting any cleanup.
     Consume the iterable once (Effect v4 internal/effect.ts:992-1003)."""
 
-    def go(parent: Fiber[Any, Any]) -> Effect[None, Never, Never]:
-        targets: list[Fiber[A, E]] = []
-        for fiber in fibers:
-            fiber.interrupt_unsafe(parent.id)
-            targets.append(fiber)
-        return await_all(targets).as_(None)
+    return WithFiber(lambda parent: _interrupt_targets(fibers, parent.id, parent))
 
-    return WithFiber(go)
+
+@overload
+def interrupt_all_as[A, E](
+    fibers: Iterable[Fiber[A, E]], by: int
+) -> Effect[None, Never, Never]: ...
+@overload
+def interrupt_all_as(
+    fibers: int, /
+) -> Callable[[Iterable[Fiber[object, object]]], Effect[None, Never, Never]]: ...
+def interrupt_all_as(
+    fibers: Iterable[Fiber[object, object]] | int, by: int | None = None
+) -> (
+    Effect[None, Never, Never]
+    | Callable[[Iterable[Fiber[object, object]]], Effect[None, Never, Never]]
+):
+    """Signal every target with the explicit id before awaiting any cleanup."""
+    if isinstance(fibers, int):
+        def apply(targets: Iterable[Fiber[object, object]], /) -> Effect[None, Never, Never]:
+            return WithFiber(lambda parent: _interrupt_targets(targets, fibers, parent))
+
+        return apply
+    if by is None:
+        raise TypeError("the interruptor is required")
+    return WithFiber(lambda parent: _interrupt_targets(fibers, by, parent))
+
+
+def _interrupt_targets[A, E](
+    fibers: Iterable[Fiber[A, E]], by: int, parent: Fiber[object, object]
+) -> Effect[None, Never, Never]:
+    targets: list[Fiber[A, E]] = []
+    annotations = _interruptor_annotations(parent)
+    for fiber in fibers:
+        fiber.interrupt_unsafe(by, annotations)
+        targets.append(fiber)
+    return await_all(targets).as_(None)
 
 
 def _await_all(fibers: list[Fiber[Any, Any]]) -> AnyEffect:
@@ -643,33 +1035,66 @@ def _start[A, E](
     spawner: Fiber[Any, Any] | None = None,
     immediate: bool = True,
     interruptible: bool = True,
+    on_exit: Callable[[Exit[A, E]], None] | None = None,
 ) -> Fiber[A, E]:
     """Effect v4: forkUnsafe, internal/effect.ts:5614-5637. ``immediate`` runs the child's first
     slice now, inside the caller's drive, until it parks or ends; otherwise its start is queued
-    at priority 0 on the ``spawner``'s dispatcher (the forking fiber, parent or not)."""
+    at priority 0 on the ``spawner``'s dispatcher (the forking fiber, parent or not).
+    ``on_exit`` is registered as an observer before either startup path, so a child that ends
+    synchronously, or is interrupted before its queued start runs, still reports its Exit."""
     child: Fiber[A, E] = Fiber(ctx, parent)
     child.interruptible = interruptible
     if parent is not None:
         parent.children.add(child)
+    if on_exit is not None:
+        child.add_observer(on_exit)
     if immediate or spawner is None:
         child.evaluate(eff)
     else:
-        spawner.current_dispatcher.schedule_task(lambda: child.evaluate(eff), 0)
+        child.schedule_start(spawner.current_dispatcher, eff)
     return child
 
 
+class _Fork(Protocol):
+    def __call__[A, E, R](self, eff: Effect[A, E, R], /) -> Effect[Fiber[A, E], Never, R]: ...
+
+
+class _ObservedFork[A, E](Protocol):
+    def __call__[R](self, eff: Effect[A, E, R], /) -> Effect[Fiber[A, E], Never, R]: ...
+
+
+@overload
 def fork[A, E, R](
     eff: Effect[A, E, R],
     *,
     start_immediately: bool = False,
     uninterruptible: Literal["inherit"] | None = None,
-) -> Effect[Fiber[A, E], Never, R]:
+) -> Effect[Fiber[A, E], Never, R]: ...
+@overload
+def fork(
+    *,
+    start_immediately: bool = False,
+    uninterruptible: Literal["inherit"] | None = None,
+) -> _Fork: ...
+def fork[A, E, R](
+    eff: Effect[A, E, R] | None = None,
+    *,
+    start_immediately: bool = False,
+    uninterruptible: Literal["inherit"] | None = None,
+) -> Effect[Fiber[A, E], Never, R] | _Fork:
     """Run eff concurrently. The child is supervised: when the parent ends, the child is
     interrupted and the parent waits for it. ``start_immediately`` runs the child until it first
     parks or ends before ``fork`` returns (Effect v4: forkChild's ``startImmediately``).
     Only ``uninterruptible="inherit"`` copies the caller's mask; the default is interruptible."""
     if uninterruptible is not None and uninterruptible != "inherit":
         raise ValueError('uninterruptible must be None or "inherit"')
+    if eff is None:
+        def apply[B, F, S](source: Effect[B, F, S], /) -> Effect[Fiber[B, F], Never, S]:
+            return fork(
+                source, start_immediately=start_immediately, uninterruptible=uninterruptible
+            )
+
+        return apply
     return WithFiber(
         lambda p: Success(
             _start(
@@ -684,17 +1109,58 @@ def fork[A, E, R](
     )
 
 
+@overload
 def fork_daemon[A, E, R](
     eff: Effect[A, E, R],
     *,
     start_immediately: bool = False,
     uninterruptible: Literal["inherit"] | None = None,
-) -> Effect[Fiber[A, E], Never, R]:
+    on_exit: Callable[[Exit[A, E]], None] | None = None,
+) -> Effect[Fiber[A, E], Never, R]: ...
+@overload
+def fork_daemon(
+    *,
+    start_immediately: bool = False,
+    uninterruptible: Literal["inherit"] | None = None,
+    on_exit: Callable[[Exit[object, object]], None] | None = None,
+) -> _Fork: ...
+@overload
+def fork_daemon[A, E](
+    *,
+    start_immediately: bool = False,
+    uninterruptible: Literal["inherit"] | None = None,
+    on_exit: Callable[[Exit[A, E]], None],
+) -> _ObservedFork[A, E]: ...
+def fork_daemon[A, E, R](
+    eff: Effect[A, E, R] | None = None,
+    *,
+    start_immediately: bool = False,
+    uninterruptible: Literal["inherit"] | None = None,
+    on_exit: Callable[[Exit[A, E]], None] | None = None,
+) -> Effect[Fiber[A, E], Never, R] | _ObservedFork[A, E]:
     """Run eff concurrently with no parent: it outlives the fiber that started it.
     ``start_immediately`` and ``uninterruptible="inherit"`` work as for ``fork``
-    (Effect v4: forkDetach, internal/effect.ts:5728)."""
+    (Effect v4: forkDetach, internal/effect.ts:5728).
+
+    ``on_exit`` is called once, synchronously, with the child's Exit when it publishes: after
+    its own supervised children have ended, and even if it ends before ``fork_daemon`` returns
+    or is interrupted before its queued start. It runs where the child publishes, as a fiber
+    observer (Effect v4: fiber.addObserver). Ordinary observer errors are reported to the loop's
+    exception handler, or to the asyncio logger when there is no loop.
+
+    Typing gap: when ``on_exit`` is supplied first, its accepted types can widen the
+    returned Fiber's success or error type. The service type still comes from the effect.
+    Use ``fork_daemon(effect, on_exit=observer)`` to infer all three from the effect."""
     if uninterruptible is not None and uninterruptible != "inherit":
         raise ValueError('uninterruptible must be None or "inherit"')
+    if eff is None:
+        def apply[S](source: Effect[A, E, S], /) -> Effect[Fiber[A, E], Never, S]:
+            return fork_daemon(
+                source, start_immediately=start_immediately,
+                uninterruptible=uninterruptible, on_exit=on_exit,
+            )
+
+        return apply
     return WithFiber(
         lambda p: Success(
             _start(
@@ -704,6 +1170,7 @@ def fork_daemon[A, E, R](
                 p,
                 start_immediately,
                 p.interruptible if uninterruptible == "inherit" else True,
+                on_exit,
             )
         )
     )
@@ -754,7 +1221,7 @@ def fork_in_owner[A, E, R](
                 owner.attach(fiber)
                 fiber.add_observer(lambda _: owner.detach(fiber))
             else:
-                fiber.interrupt_unsafe(parent.id)
+                fiber.interrupt_unsafe(parent.id, _interruptor_annotations(parent))
         return Success(fiber)
 
     return WithFiber(go)
@@ -765,27 +1232,102 @@ def fork_in_owner[A, E, R](
 # ================================================================================================
 
 
+@overload
+def for_each[A, B, E, R](
+    items: Callable[[A, int], Effect[B, E, R]],
+    /,
+    *,
+    concurrency: int | Literal["unbounded"] = 1,
+    discard: Literal[False] = False,
+) -> Callable[[Iterable[A]], Effect[list[B], E, R]]: ...
+
+
+@overload
+def for_each[A, E, R](
+    items: Callable[[A, int], Effect[object, E, R]],
+    /,
+    *,
+    concurrency: int | Literal["unbounded"] = 1,
+    discard: Literal[True],
+) -> Callable[[Iterable[A]], Effect[None, E, R]]: ...
+
+
+@overload
+def for_each[A, B, E, R](
+    items: Callable[[A, int], Effect[B, E, R]],
+    /,
+    *,
+    concurrency: int | Literal["unbounded"] = 1,
+    discard: bool,
+) -> Callable[[Iterable[A]], Effect[list[B] | None, E, R]]: ...
+
+
+@overload
 def for_each[A, B, E, R](
     items: Iterable[A],
     f: Callable[[A, int], Effect[B, E, R]],
     *,
     concurrency: int | Literal["unbounded"] = 1,
-) -> Effect[list[B], E, R]:
-    """Map each item and its index to an effect; succeed with the values in input order.
+    discard: Literal[False] = False,
+) -> Effect[list[B], E, R]: ...
+
+
+@overload
+def for_each[A, E, R](
+    items: Iterable[A],
+    f: Callable[[A, int], Effect[object, E, R]],
+    *,
+    concurrency: int | Literal["unbounded"] = 1,
+    discard: Literal[True],
+) -> Effect[None, E, R]: ...
+
+
+@overload
+def for_each[A, B, E, R](
+    items: Iterable[A],
+    f: Callable[[A, int], Effect[B, E, R]],
+    *,
+    concurrency: int | Literal["unbounded"] = 1,
+    discard: bool,
+) -> Effect[list[B] | None, E, R]: ...
+
+
+def for_each(
+    items: Any,
+    f: Any = None,
+    *,
+    concurrency: int | Literal["unbounded"] = 1,
+    discard: bool = False,
+) -> Any:
+    """Map each item and its index to an effect. Keep values in input order unless discarding.
 
     Concurrency 1 (the default; below 1 also means 1) runs one item at a time, reading the
     iterable lazily. Higher runs up to that many items at once as traversal-owned daemon workers
     that inherit the caller's mask. The first failure interrupts the rest; cleanup defects are kept.
     Each run starts afresh. Effect v4: forEach, internal/effect.ts:5030-5112."""
+    if f is None:
+        def apply(source: Iterable[Any]) -> AnyEffect:
+            return _for_each(source, items, concurrency, discard)
+
+        return apply
+    return _for_each(items, f, concurrency, discard)
+
+
+def _for_each[A, B, E, R](
+    items: Iterable[A],
+    f: Callable[[A, int], Effect[B, E, R]],
+    concurrency: int | Literal["unbounded"],
+    discard: bool,
+) -> Effect[list[B] | None, E, R]:
     limit = math.inf if concurrency == "unbounded" else max(1, concurrency)
 
-    def start() -> Effect[list[B], E, R]:
+    def start() -> Effect[list[B] | None, E, R]:
         if limit == 1:
-            return _for_each_sequential(iter(items), f)
+            return _for_each_sequential(iter(items), f, None if discard else [])
         array = list(items)
+        out = None if discard else cast("list[B]", [None] * len(array))
         if not array:
-            return Success([])
-        out: list[Any] = [None] * len(array)
+            return Success(out)
         eff = _for_each_concurrent(array, f, out, limit)
         return Success(out) if eff is None else eff.as_(out)
 
@@ -793,16 +1335,16 @@ def for_each[A, B, E, R](
 
 
 def _for_each_sequential[A, B, E, R](
-    iterator: Iterator[A], f: Callable[[A, int], Effect[B, E, R]]
-) -> Effect[list[B], E, R]:
+    iterator: Iterator[A], f: Callable[[A, int], Effect[B, E, R]], out: list[B] | None
+) -> Effect[list[B] | None, E, R]:
     """forEachSequential, internal/effect.ts:5085-5108: the next item is read after a step."""
-    out: list[B] = []
 
-    def next_(index: int) -> Effect[list[B], E, R]:
+    def next_(index: int) -> Effect[list[B] | None, E, R]:
         for item in iterator:
 
-            def keep(b: B) -> Effect[list[B], E, R]:
-                out.append(b)
+            def keep(b: B) -> Effect[list[B] | None, E, R]:
+                if out is not None:
+                    out.append(b)
                 return next_(index + 1)
 
             return f(item, index).flat_map(keep)
@@ -812,7 +1354,7 @@ def _for_each_sequential[A, B, E, R](
 
 
 def _for_each_concurrent[A, B, E, R](
-    items: list[A], f: Callable[[A, int], Effect[B, E, R]], out: list[Any], concurrency: float
+    items: list[A], f: Callable[[A, int], Effect[B, E, R]], out: list[B] | None, concurrency: float
 ) -> Effect[None, E, R] | None:
     """iterateConcurrentImpl with forEachConcurrent's step, internal/effect.ts:5160-5320.
 
@@ -836,18 +1378,19 @@ def _for_each_concurrent[A, B, E, R](
     return None
 
 
-def _step[B, E](out: list[Any], index: int, exit_: Exit[B, E]) -> Failure[E] | None:
+def _step[B, E](out: list[B] | None, index: int, exit_: Exit[B, E]) -> Failure[E] | None:
     """forEachConcurrent's step: keep a value at its input index; a failure is the terminal."""
     if isinstance(exit_, Failure):
         return exit_
-    out[index] = exit_.value
+    if out is not None:
+        out[index] = exit_.value
     return None
 
 
 def _run_window[A, B, E, R](
     items: list[A],
     f: Callable[[A, int], Effect[B, E, R]],
-    out: list[Any],
+    out: list[B] | None,
     concurrency: float,
     start: int,
     first: Effect[B, E, R],
@@ -857,66 +1400,64 @@ def _run_window[A, B, E, R](
     """The Async register of a concurrent traversal, on the caller `parent`, from item `start`
     whose effect `first` is already built. Returns the cancel effect, or None once resumed.
 
-    State: `index` owns progress and `live` owns workers. `cancelled` belongs to cancellation;
-    `failure` keeps only failures, never a success-as-cancellation sentinel. Admission is
-    derived from those facts, not separately synchronized. `pump` starts items, each a child
-    forked with the caller's mask, until the window is full. A worker's observer records its
-    Exit, then refills if its pump paused. The caller resumes after admission ends and
-    workers drain."""
+    Reserve an item before invoking its mapper. A mapper or worker can complete another
+    worker inline. The active driver owns admission and publication until it returns;
+    nested observers only record outcomes and release their slots.
+    """
     index = start
     end = len(items)
     pending: Effect[B, E, R] | None = first
     live: dict[Fiber[Any, Any], None] = {}
     failure: Failure[E] | None = None
     cancelled = False
+    driving = False
 
-    def can_start() -> bool:
-        return not cancelled and failure is None and index < end
-
-    def pump() -> bool:
-        """Start items until the window is full (True) or no more will start (False)."""
-        nonlocal index, failure, pending
-        paused = [False]  # this call's: its observers refill only once it has paused
-        while can_start():
-            eff = pending if pending is not None else f(items[index], index)
+    def pump() -> None:
+        nonlocal index, pending
+        while not cancelled and failure is None and index < end and len(live) < concurrency:
+            slot = index
+            index += 1
+            eff = pending if pending is not None else f(items[slot], slot)
             pending = None
             if isinstance(eff, (Success, Failure)):
-                failure = _step(out, index, eff)
-            else:
-                fiber = _start(None, eff, parent.context, interruptible=parent.interruptible)
-                if fiber.exit is not None:
-                    failure = _step(out, index, fiber.exit)
-                else:
-                    live[fiber] = None
-                    fiber.add_observer(observe(fiber, index, paused))
-                    if len(live) >= concurrency:
-                        paused[0] = True
-                        index += 1
-                        return True
-            index += 1
-        return False
+                record(eff, slot)
+            elif not cancelled and failure is None:
+                # Make the worker visible before its first slice can reenter cancellation.
+                fiber: Fiber[B, E] = Fiber(parent.context)
+                fiber.interruptible = parent.interruptible
+                live[fiber] = None
+                parent.add_loop_dependent(fiber)
+                fiber.add_observer(observe(fiber, slot))
+                fiber.evaluate(eff)
 
     def finish() -> Exit[None, E] | None:
-        """No more items will start. After a terminal, interrupt the live workers. Returns the
-        Exit to resume the caller with, or None while a worker is still live."""
+        if cancelled:
+            return None  # on_cancel owns the wait and the resulting failure
+        if failure is not None:
+            annotations = _interruptor_annotations(parent)
+            for fiber in list(live):
+                fiber.interrupt_unsafe(parent.id, annotations)
         if live:
-            if failure is not None or cancelled:
-                for fiber in list(live):
-                    fiber.interrupt_unsafe(parent.id)
             return None
         return UNIT if failure is None else failure
 
     def go() -> Exit[None, E] | None:
-        return None if pump() else finish()
+        nonlocal driving
+        driving = True
+        try:
+            try:
+                pump()
+            except Exception as error:
+                record(Failure(Cause.die(error)), index)
+            return finish()
+        finally:
+            driving = False
 
     def record(exit_: Exit[B, E], i: int) -> None:
-        """Fold one worker's Exit into the run: keep its value, or make its failure the
-        terminal and stop the rest. After a terminal, only its non-interrupt reasons count."""
+        """After the first terminal, keep further non-interrupt reasons."""
         nonlocal failure
         if failure is None and not cancelled:
             failure = _step(out, i, exit_)
-            if failure is not None:
-                finish()  # failure already closes admission before interrupts reenter observers
         elif isinstance(exit_, Failure):
             kept = tuple(r for r in exit_.cause.reasons if not isinstance(r, Interrupt))
             if kept:
@@ -925,30 +1466,14 @@ def _run_window[A, B, E, R](
                     (failure.cause + cause).elect_defects() if failure is not None else cause
                 )
 
-    def observe(fiber: Fiber[B, E], i: int, paused: list[bool]) -> Observer:
+    def observe(fiber: Fiber[B, E], i: int) -> Observer:
         def on_exit(exit_: Exit[B, E]) -> None:
-            live.pop(fiber, None)
-            try:
-                record(exit_, i)
-                if paused[0]:
-                    if (result := go()) is not None:
-                        resume(result)
-                elif not can_start() and not live:
-                    resume(UNIT if failure is None else failure)
-            except Exception as error:
-                resume(fail_defect(error))
+            live.pop(fiber)
+            record(exit_, i)
+            if not driving and not cancelled and (result := go()) is not None:
+                resume(result)
 
         return on_exit
-
-    def fail_defect(error: Exception) -> Effect[None, E, R]:
-        nonlocal failure
-        defect: Failure[E] = Failure(Cause.die(error))
-        failure = defect
-        if not live:
-            return defect
-        return uninterruptible(interrupt_all(list(live))).flat_map(
-            lambda _: defect if failure is None else failure
-        )
 
     def on_cancel() -> Effect[None, E, R]:
         nonlocal cancelled
@@ -957,15 +1482,117 @@ def _run_window[A, B, E, R](
             lambda _: failure if failure is not None else UNIT
         )
 
-    try:
-        result = go()
-    except Exception as error:
-        resume(fail_defect(error))
-        return None
+    result = go()
     if result is not None:
         resume(result)
         return None
     return Suspend(on_cancel)
+
+
+@overload
+def all[K = str, A = Never, E = Never, R = Never](
+    effects: Mapping[K, Effect[A, E, R]],
+    *,
+    concurrency: int | Literal["unbounded"] = 1,
+    discard: Literal[False] = False,
+    mode: Literal["default"] = "default",
+) -> Effect[dict[K, A], E, R]: ...
+
+
+@overload
+def all[A = Never, E = Never, R = Never](
+    effects: Iterable[Effect[A, E, R]],
+    *,
+    concurrency: int | Literal["unbounded"] = 1,
+    discard: Literal[False] = False,
+    mode: Literal["default"] = "default",
+) -> Effect[list[A], E, R]: ...
+
+
+@overload
+def all[K = str, A = Never, E = Never, R = Never](
+    effects: Mapping[K, Effect[A, E, R]],
+    *,
+    concurrency: int | Literal["unbounded"] = 1,
+    discard: Literal[False] = False,
+    mode: Literal["result"],
+) -> Effect[dict[K, _result.Result[A, E]], Never, R]: ...
+
+
+@overload
+def all[A = Never, E = Never, R = Never](
+    effects: Iterable[Effect[A, E, R]],
+    *,
+    concurrency: int | Literal["unbounded"] = 1,
+    discard: Literal[False] = False,
+    mode: Literal["result"],
+) -> Effect[list[_result.Result[A, E]], Never, R]: ...
+
+
+@overload
+def all[K = str, A = Never, E = Never, R = Never](
+    effects: Mapping[K, Effect[A, E, R]] | Iterable[Effect[A, E, R]],
+    *,
+    concurrency: int | Literal["unbounded"] = 1,
+    discard: Literal[True],
+    mode: Literal["default"] = "default",
+) -> Effect[None, E, R]: ...
+
+
+@overload
+def all[K = str, A = Never, E = Never, R = Never](
+    effects: Mapping[K, Effect[A, E, R]] | Iterable[Effect[A, E, R]],
+    *,
+    concurrency: int | Literal["unbounded"] = 1,
+    discard: Literal[True],
+    mode: Literal["result"],
+) -> Effect[None, Never, R]: ...
+
+
+def all[K = str, A = Never, E = Never, R = Never](
+    effects: Mapping[K, Effect[A, E, R]] | Iterable[Effect[A, E, R]],
+    *,
+    concurrency: int | Literal["unbounded"] = 1,
+    discard: bool = False,
+    mode: Literal["default", "result"] = "default",
+) -> Effect[object, E, R]:
+    """Run a collection of effects. A mapping keeps its keys; an iterable returns a list.
+
+    In result mode, each recoverable typed failure is a Result value. Defects and pure
+    interruption still fail the traversal. Effect v4: internal/effect.ts:4770-4801."""
+    if mode == "result":
+        return _collect(effects, lambda eff, _: _as_result(eff), concurrency, discard)
+    return _collect(effects, lambda eff, _: eff, concurrency, discard)
+
+
+def _as_result[A, E, R](effect: Effect[A, E, R]) -> Effect[_result.Result[A, E], Never, R]:
+    # Keep ready successes on the concurrent traversal's inline path.
+    if isinstance(effect, Success):
+        return Success(_result.succeed(effect.value))
+    return effect.match(on_failure=_result.fail, on_success=_result.succeed)
+
+
+def _collect[K, A, E, R, B, F](
+    effects: Mapping[K, Effect[A, E, R]] | Iterable[Effect[A, E, R]],
+    step: Callable[[Effect[A, E, R], int], Effect[B, F, R]],
+    concurrency: int | Literal["unbounded"],
+    discard: bool,
+) -> Effect[object, F, R]:
+    if not isinstance(effects, Mapping):
+        return for_each(effects, step, concurrency=concurrency, discard=discard)
+    record_effects = cast("Mapping[K, Effect[A, E, R]]", effects)
+    if discard:
+        # Object.values in the reference snapshots at construction for this branch.
+        return for_each(list(record_effects.values()), step, concurrency=concurrency, discard=True)
+
+    def record() -> Effect[dict[K, B], F, R]:
+        entries = list(record_effects.items())
+        values = [effect for _, effect in entries]
+        return for_each(values, step, concurrency=concurrency).map(
+            lambda ordered: {key: value for (key, _), value in zip(entries, ordered, strict=True)}
+        )
+
+    return Suspend(record)
 
 
 # ================================================================================================
@@ -1034,15 +1661,39 @@ def race_all_first[A, E, R](effects: Iterable[Effect[A, E, R]]) -> Effect[A, E, 
     return _racing(start)
 
 
-def race[A, E, R](self: Effect[A, E, R], that: Effect[A, E, R]) -> Effect[A, E, R]:
+class _Race[A2, E2, R2](Protocol):
+    def __call__[A, E, R](
+        self, effect: Effect[A, E, R], /
+    ) -> Effect[A | A2, E | E2, R | R2]: ...
+
+
+@overload
+def race[A, E, R](self: Effect[A, E, R], that: Effect[A, E, R]) -> Effect[A, E, R]: ...
+@overload
+def race[A, E, R](self: Effect[A, E, R], /) -> _Race[A, E, R]: ...
+def race(self: AnyEffect, that: AnyEffect | None = None) -> Any:
     """``race_all([self, that])``: the first success wins (internal/effect.ts:1794).
 
     One type variable per channel: pyright joins both sides' types into a union per channel."""
+    if that is None:
+        def apply(source: AnyEffect, /) -> AnyEffect:
+            return race_all((source, self))
+
+        return apply
     return race_all((self, that))
 
 
-def race_first[A, E, R](self: Effect[A, E, R], that: Effect[A, E, R]) -> Effect[A, E, R]:
+@overload
+def race_first[A, E, R](self: Effect[A, E, R], that: Effect[A, E, R]) -> Effect[A, E, R]: ...
+@overload
+def race_first[A, E, R](self: Effect[A, E, R], /) -> _Race[A, E, R]: ...
+def race_first(self: AnyEffect, that: AnyEffect | None = None) -> Any:
     """``race_all_first([self, that])``: the first exit wins (internal/effect.ts:1834)."""
+    if that is None:
+        def apply(source: AnyEffect, /) -> AnyEffect:
+            return race_all_first((source, self))
+
+        return apply
     return race_all_first((self, that))
 
 
@@ -1078,6 +1729,7 @@ def _fork_racer[A, E, R](
     context (forkUnsafe(parent, eff, true, true, false), :5614). It leaves `live` before
     `on_exit` sees its Exit."""
     fiber = _start(None, eff, parent.context, parent, True, True)
+    parent.add_loop_dependent(fiber)
     live[fiber] = None
 
     def observer(exit_: Exit[A, E]) -> None:
@@ -1090,11 +1742,41 @@ def _fork_racer[A, E, R](
 def _interrupt_losers(live: _Racers[Any, Any], parent: Fiber[Any, Any]) -> None:
     """Interrupt the losers as soon as the race settles. Callers resume the winner first, so a
     loser's interrupt can't settle the race (interruptRaceLosers, :1776-1786)."""
+    annotations = _interruptor_annotations(parent)
     for loser in list(live):
-        loser.interrupt_unsafe(parent.id)
+        loser.interrupt_unsafe(parent.id, annotations)
 
 
 type FiberStartHook = Callable[[Fiber[Any, Any]], object]
+
+
+class CancelRun(Protocol):
+    """The same-loop interrupter returned by a callback runner."""
+
+    def __call__(self, by: int | None = None) -> None: ...
+
+
+class AsyncFiberError(RuntimeError):
+    """The sync runner reached an async boundary. The caller owns the live fiber.
+
+    Use ``await_exit()`` to finish it, or ``interrupt()`` to request interruption and
+    wait for cleanup. These methods also hand off any dispatcher work queued outside
+    asyncio. Finish a fiber started inside a running loop on that same loop.
+    """
+
+    def __init__(self, fiber: Fiber[object, object]) -> None:
+        super().__init__("A synchronous runner reached an asynchronous Effect")
+        self.fiber = fiber
+
+    async def await_exit(self) -> Exit[object, object]:
+        """Run queued work on the current loop and await the original fiber's Exit."""
+        self.fiber.bind_current_loop()
+        return await await_exit(self.fiber)
+
+    async def interrupt(self) -> None:
+        """Interrupt the original fiber and wait for it to finish."""
+        self.fiber.bind_current_loop()
+        await run(self.fiber.interrupt())
 
 
 @final
@@ -1125,6 +1807,136 @@ class RootRunner:
             on_fiber_start(fiber)
         return fiber
 
+    def callback[A, E](
+        self,
+        eff: Effect[A, E, Any],
+        *,
+        on_exit: Callable[[Exit[A, E]], None] | None = None,
+        scheduler: SchedulerService | None = None,
+        uninterruptible: bool = False,
+        on_fiber_start: FiberStartHook | None = None,
+    ) -> CancelRun:
+        fiber = self(
+            eff, scheduler=scheduler, uninterruptible=uninterruptible, on_fiber_start=on_fiber_start
+        )
+        if on_exit is not None:
+            fiber.add_observer(on_exit)
+        return fiber.interrupt_unsafe
+
+    @staticmethod
+    def await_loop_dependency[A, E](
+        owner: Fiber[object, object], target: Fiber[A, E]
+    ) -> Effect[Exit[A, E], Never, Never]:
+        """Wait for detached invocation work without changing its lifetime owner."""
+        owner.add_loop_dependent(target)
+        return target.await_()
+
+    def sync_exit[A, E](self, eff: Effect[A, E, Any]) -> Exit[A, E]:
+        """Flush the root dispatcher. Work on another dispatcher may be asynchronous."""
+        if isinstance(eff, (Success, Failure)):
+            return eff
+        fiber = self(eff, scheduler=MixedScheduler("sync", _hold_outside_loop=True))
+        fiber.flush_dispatcher()
+        if fiber.exit is None:
+            return Failure(Cause.die(AsyncFiberError(fiber)))
+        return fiber.exit
+
+    def sync[A, E](self, eff: Effect[A, E, Any]) -> A:
+        return _value_or_raise(self.sync_exit(eff))
+
+    async def async_exit[A, E](
+        self,
+        eff: Effect[A, E, Any],
+        *,
+        scheduler: SchedulerService | None,
+        uninterruptible: bool,
+        on_fiber_start: FiberStartHook | None,
+    ) -> Exit[A, E]:
+        fiber = self(
+            eff, scheduler=scheduler, uninterruptible=uninterruptible, on_fiber_start=on_fiber_start
+        )
+        return await await_exit(fiber)
+
+
+class _ContextRunner[R]:
+    __slots__ = ("_runner",)
+
+    def __init__(self, context: Context[R]) -> None:
+        self._runner = RootRunner(context.services)
+
+
+@final
+class run_callback_with[R](_ContextRunner[R]):
+    """Start a root with this Context's services and optionally observe its Exit."""
+
+    def __call__[A, E](
+        self,
+        eff: Effect[A, E, R],
+        *,
+        on_exit: Callable[[Exit[A, E]], None] | None = None,
+        scheduler: SchedulerService | None = None,
+        uninterruptible: bool = False,
+        on_fiber_start: FiberStartHook | None = None,
+    ) -> CancelRun:
+        return self._runner.callback(
+            eff, on_exit=on_exit, scheduler=scheduler, uninterruptible=uninterruptible,
+            on_fiber_start=on_fiber_start,
+        )
+
+
+@final
+class run_exit_with[R](_ContextRunner[R]):
+    """Run with this Context's services and await the root's Exit."""
+
+    async def __call__[A, E](
+        self,
+        eff: Effect[A, E, R],
+        *,
+        scheduler: SchedulerService | None = None,
+        uninterruptible: bool = False,
+        on_fiber_start: FiberStartHook | None = None,
+    ) -> Exit[A, E]:
+        return await self._runner.async_exit(
+            eff, scheduler=scheduler, uninterruptible=uninterruptible, on_fiber_start=on_fiber_start
+        )
+
+
+@final
+class run_with[R](_ContextRunner[R]):
+    """Run with this Context's services, returning the value or raising the cause."""
+
+    async def __call__[A, E](
+        self,
+        eff: Effect[A, E, R],
+        *,
+        scheduler: SchedulerService | None = None,
+        uninterruptible: bool = False,
+        on_fiber_start: FiberStartHook | None = None,
+    ) -> A:
+        exit_ = await self._runner.async_exit(
+            eff, scheduler=scheduler, uninterruptible=uninterruptible, on_fiber_start=on_fiber_start
+        )
+        return _value_or_raise(exit_)
+
+
+@final
+class run_sync_exit_with[R](_ContextRunner[R]):
+    """Run synchronously with this Context's services and return the Exit."""
+
+    def __call__[A, E](self, eff: Effect[A, E, R]) -> Exit[A, E]:
+        return self._runner.sync_exit(eff)
+
+
+@final
+class run_sync_with[R](_ContextRunner[R]):
+    """Run synchronously with this Context's services and return the value."""
+
+    def __call__[A, E](self, eff: Effect[A, E, R]) -> A:
+        return self._runner.sync(eff)
+
+
+_EMPTY_RUNNER = RootRunner(EMPTY_CONTEXT)
+
 
 def run_fork_with(context: ContextMap) -> RootRunner:
     return RootRunner(context)
@@ -1139,9 +1951,46 @@ def run_fork[A, E](
 ) -> Fiber[A, E]:
     """runFork, internal/effect.ts:5824-5827: ``run_fork_with`` over the empty context. The
     fiber's synchronous prefix has run when this returns."""
-    return RootRunner(EMPTY_CONTEXT)(
+    return _EMPTY_RUNNER(
         eff, scheduler=scheduler, uninterruptible=uninterruptible, on_fiber_start=on_fiber_start
     )
+
+
+def run_callback[A, E](
+    eff: Effect[A, E, Never],
+    *,
+    on_exit: Callable[[Exit[A, E]], None] | None = None,
+    scheduler: SchedulerService | None = None,
+    uninterruptible: bool = False,
+    on_fiber_start: FiberStartHook | None = None,
+) -> CancelRun:
+    """Start a root, observe its Exit, and return a function that requests interruption.
+
+    A finished root calls on_exit before this returns (internal/effect.ts:5830-5851).
+    """
+    return _EMPTY_RUNNER.callback(
+        eff,
+        on_exit=on_exit,
+        scheduler=scheduler,
+        uninterruptible=uninterruptible,
+        on_fiber_start=on_fiber_start,
+    )
+
+
+def run_sync_exit[A, E](eff: Effect[A, E, Never]) -> Exit[A, E]:
+    """Run the synchronous prefix and flush root yields, including outside asyncio.
+
+    A live park becomes an AsyncFiberError defect with the original fiber. Asyncio
+    operations that register loop resources need a running loop at registration.
+    Start detached async work with a loop already running so it can keep making
+    progress after this call.
+    """
+    return _EMPTY_RUNNER.sync_exit(eff)
+
+
+def run_sync[A, E](eff: Effect[A, E, Never]) -> A:
+    """Run synchronously and return the value or raise a squashed cause."""
+    return _EMPTY_RUNNER.sync(eff)
 
 
 async def await_exit[A, E](fiber: Fiber[A, E]) -> Exit[A, E]:
@@ -1149,28 +1998,53 @@ async def await_exit[A, E](fiber: Fiber[A, E]) -> Exit[A, E]:
     fiber (runPromiseExitWith, internal/effect.ts:5854-5866). Cancelling the awaiting task
     interrupts the fiber with no interruptor (signal abort, :5785-5793) and waits for its
     finalizers before re-raising CancelledError; a second cancel during that wait stops waiting
-    and leaves the fiber to finish."""
+    and leaves the fiber to finish. Awaiting an unbound handle explicitly adopts its held work
+    onto this loop. Loop adoption must be performed sequentially."""
+    if fiber.loop_is_unbound():
+        fiber.bind_current_loop()
     fut: asyncio.Future[Exit[A, E]] = asyncio.get_running_loop().create_future()
-    fiber.add_observer(lambda ex: None if fut.done() else fut.set_result(ex))
+    remove = fiber.add_observer(lambda ex: None if fut.done() else fut.set_result(ex))
     try:
         return await asyncio.shield(fut)
     except asyncio.CancelledError:
         fiber.interrupt_unsafe()
         await fut
         raise
+    finally:
+        remove()
 
 
-async def run_exit[A, E](eff: Effect[A, E, Never]) -> Exit[A, E]:
+async def run_exit[A, E](
+    eff: Effect[A, E, Never],
+    *,
+    scheduler: SchedulerService | None = None,
+    uninterruptible: bool = False,
+    on_fiber_start: FiberStartHook | None = None,
+) -> Exit[A, E]:
     """Run on the current asyncio loop and return the Exit. The fiber starts at once, so its
     synchronous prefix runs before this first awaits (internal/effect.ts:5777, runForkWith).
     Cancelling the awaiting task interrupts the fiber and waits for its finalizers before
     re-raising CancelledError (``await_exit``)."""
-    return await await_exit(_start(None, eff, EMPTY_CONTEXT))
+    return await _EMPTY_RUNNER.async_exit(
+        eff, scheduler=scheduler, uninterruptible=uninterruptible, on_fiber_start=on_fiber_start
+    )
 
 
-async def run[A](eff: Effect[A, Never, Never]) -> A:
+async def run[A](
+    eff: Effect[A, Never, Never],
+    *,
+    scheduler: SchedulerService | None = None,
+    uninterruptible: bool = False,
+    on_fiber_start: FiberStartHook | None = None,
+) -> A:
     """Run and return the value; a failure raises cause.squash()."""
-    exit_ = await run_exit(eff)
+    exit_ = await run_exit(
+        eff, scheduler=scheduler, uninterruptible=uninterruptible, on_fiber_start=on_fiber_start
+    )
+    return _value_or_raise(exit_)
+
+
+def _value_or_raise[A, E](exit_: Exit[A, E]) -> A:
     if isinstance(exit_, Success):
         return exit_.value
     raise exit_.cause.squash()
@@ -1179,6 +2053,8 @@ async def run[A](eff: Effect[A, Never, Never]) -> A:
 __all__ = [
     "DEFAULT_SCHEDULER",
     "UNIT",
+    "AsyncFiberError",
+    "CancelRun",
     "Fiber",
     "FiberOwner",
     "FiberStartHook",
@@ -1186,6 +2062,7 @@ __all__ = [
     "RootRunner",
     "SchedulerDispatcher",
     "SchedulerService",
+    "all",
     "await_all",
     "await_exit",
     "for_each",
@@ -1193,14 +2070,25 @@ __all__ = [
     "fork_daemon",
     "fork_in_owner",
     "interrupt_all",
+    "interrupt_all_as",
+    "interrupt_as",
+    "join_all",
     "race",
     "race_all",
     "race_all_first",
     "race_first",
     "run",
+    "run_callback",
+    "run_callback_with",
     "run_exit",
+    "run_exit_with",
     "run_fork",
     "run_fork_with",
     "run_in_owner",
+    "run_sync",
+    "run_sync_exit",
+    "run_sync_exit_with",
+    "run_sync_with",
+    "run_with",
     "with_dispatcher",
 ]

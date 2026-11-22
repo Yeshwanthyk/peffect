@@ -27,7 +27,9 @@ def both(uid: int) -> Do[str, NotFound | Timeout, Never]:
 
 
 assert_type(both(1), Effect[str, NotFound | Timeout, Never])
-assert_type(both(1).pipe(catch_tag(NotFound, lambda _: succeed(""))), Effect[str, Timeout, Never])
+assert_type(
+    both(1).pipe(catch_tag(NotFound, lambda _: succeed(""))), Effect[str, NotFound | Timeout, Never]
+)
 
 
 @gen

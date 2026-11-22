@@ -31,6 +31,7 @@ driven and the run exits 1.
 
 Steps, in order: `doctor`, `example` (`examples/quickstart.py`), `context`
 (`examples/context.py`), `clock` (`examples/clock.py`), `scope` (`examples/scope.py`),
+`http_worker` (scoped HTTP client, retry, Cache and bounded workers against a loopback server),
 `parity` (fresh TypeScript/Python application comparison), `parity_ts` (TypeScript compilation),
 `parity_types` (positive/negative TypeScript fixtures), `boundaries`
 (`scripts/check_boundaries.py` on `src/peffect` outside the kernel, and `examples/`), `pytest`
@@ -51,8 +52,9 @@ The run exits 0 only if every step exits 0.
 
 ## Cleanup
 
-The run owns no processes, ports or scratch files outside pytest's own temporary directories,
-which pytest removes. Keep the evidence directory; delete old runs under `<base>` by hand.
+The HTTP example closes its temporary loopback listener and clients before exiting. Pytest
+removes its temporary directories. Keep the evidence directory; delete old runs under `<base>`
+by hand.
 
 ## Features
 

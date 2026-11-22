@@ -16,8 +16,31 @@ def pyright(path: str) -> list[str]:
     return [ln for ln in out.splitlines() if " - error:" in ln]
 
 
-def test_should_pass_typechecks() -> None:
-    assert pyright("typetests/should_pass.py") == []
+@pytest.mark.parametrize(
+    "path",
+    [
+        "typetests/should_pass.py",
+        "typetests/schedule.py",
+        "typetests/schedule_channels.py",
+        "typetests/cache.py",
+        "typetests/option.py",
+        "typetests/transforms.py",
+        "typetests/result.py",
+        "typetests/duration.py",
+        "typetests/context.py",
+        "typetests/context_bindings.py",
+        "typetests/cause_exit.py",
+        "typetests/cause_exit_metadata.py",
+        "typetests/core_call_forms.py",
+        "typetests/runtime_annotations.py",
+        "typetests/scope_call_forms.py",
+        "typetests/context_scope_core.py",
+        "typetests/effect_composition.py",
+        "typetests/fiber_core.py",
+    ],
+)
+def test_should_pass_typechecks(path: str) -> None:
+    assert pyright(path) == []
 
 
 def test_every_mistake_is_rejected() -> None:

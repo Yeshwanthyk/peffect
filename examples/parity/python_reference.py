@@ -8,12 +8,12 @@ from pydantic import ValidationError
 
 from examples.parity.python_app import (
     EventLog,
-    Notifier,
+    NotifierBinding,
     NotifierLive,
     NotifierService,
     User,
     UserNotFound,
-    Users,
+    UsersBinding,
     UsersLive,
     UsersService,
     exit_kind,
@@ -97,7 +97,7 @@ async def scenario(name: str, program: Effect[object, object, Never]) -> dict[st
 
 
 TestUsers = Layer.succeed(
-    Users,
+    UsersBinding,
     UsersService(
         lambda user_id: record(f"test-users.get:{user_id}").as_(User(user_id, "test-user"))
     ),
@@ -108,7 +108,7 @@ TestUsers = Layer.succeed(
 def cancellation():
     started = yield from Deferred[None, Never].make()
     hanging = Layer.succeed(
-        Notifier,
+        NotifierBinding,
         NotifierService(
             lambda message: (
                 record(f"notify.started:{message}")

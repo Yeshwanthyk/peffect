@@ -7,7 +7,7 @@ The new public spelling is suspend_exit; no Queue prototype is used here.
 Oracle: the one message is either still buffered or has reached the first
 consumer, exactly once. The scheduler interrupts only at explicit operation
 boundaries. There are no timers, fixed yields, or guessed operation numbers.
-The ordinary-sync control demonstrates the unsafe removal/delivery boundary.
+The ordinary-suspend control demonstrates the unsafe removal/delivery boundary.
 """
 
 from collections import deque
@@ -28,6 +28,7 @@ from peffect import (
     run,
     run_fork,
     succeed,
+    suspend,
     sync,
 )
 from peffect.scheduler import MaxOpsBeforeYield, SchedulerDispatcher
@@ -70,8 +71,9 @@ def start[A, E](effect: Effect[A, E, Never], scheduler: OperationScheduler) -> F
     return run_fork(provide(MaxOpsBeforeYield.context(0))(effect), scheduler=scheduler)
 
 
-def test_sync_control_exposes_the_removal_delivery_interrupt_boundary():
-    """Harness sensitivity on existing production code, not a mock of the new node."""
+def test_suspend_control_exposes_the_removal_delivery_interrupt_boundary():
+    """Harness sensitivity on existing production code, not a mock of the new node: an ordinary
+    suspend returns its terminal Exit to the loop, so an interrupt lands after the removal."""
     messages = deque([41])
     delivered: list[int] = []
     interrupted: list[bool] = []
@@ -84,13 +86,37 @@ def test_sync_control_exposes_the_removal_delivery_interrupt_boundary():
         return False
 
     scheduler = OperationScheduler(at_boundary)
-    fiber = start(sync(messages.popleft).map(lambda a: delivered.append(a)), scheduler)
+    effect = suspend(lambda: succeed(messages.popleft())).map(delivered.append)
+    fiber = start(effect, scheduler)
     scheduler.flush()
     assert interrupted == [True], "the unsafe post-removal boundary must be reached"
     assert isinstance(fiber.exit, Failure)
     assert fiber.exit.cause.is_interrupted
     assert list(messages) == []
     assert delivered == []
+
+
+def test_sync_hands_its_value_to_the_first_continuation_without_a_boundary():
+    """Sync passes its value to the next continuation in its own operation (getCont,
+    internal/effect.ts:1033-1042); the first hop is not counted against the inline budget.
+    Unlike suspend_exit it carries only a success: a raising thunk is a defect."""
+    messages = deque([41])
+    delivered: list[int] = []
+    interrupted: list[bool] = []
+
+    def at_boundary(fiber: Fiber[Any, Any]) -> bool:
+        if not messages and not delivered and not interrupted:
+            interrupted.append(True)
+            fiber.interrupt_unsafe(99)
+            return True
+        return False
+
+    scheduler = OperationScheduler(at_boundary)
+    fiber = start(sync(messages.popleft).map(delivered.append), scheduler)
+    scheduler.flush()
+    assert interrupted == []
+    assert delivered == [41]
+    assert isinstance(fiber.exit, Success)
 
 
 def test_terminal_success_delivers_the_removed_message_before_another_yield_check():

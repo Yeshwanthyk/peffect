@@ -19,7 +19,7 @@ from collections import deque
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from math import floor, inf, isnan
-from typing import Literal, Never, TypeIs, final, overload
+from typing import Any, Literal, Never, TypeIs, final, overload
 
 from .cause import Cause, Done
 from .core import (
@@ -71,10 +71,10 @@ class Enqueue[A, E = Never](ABC):
     def fail(self, error: E) -> Effect[bool, Never, Never]:
         return self.fail_cause(Cause.fail(error))
 
-    def end[B, F](self: Enqueue[B, F | Done]) -> Effect[bool, Never, Never]:
+    def end[B](self: Enqueue[B, Done]) -> Effect[bool, Never, Never]:
         return self.fail_cause(Cause.fail(Done()))
 
-    def end_unsafe[B, F](self: Enqueue[B, F | Done]) -> bool:
+    def end_unsafe[B](self: Enqueue[B, Done]) -> bool:
         return self.fail_cause_unsafe(Cause.fail(Done()))
 
     def interrupt(self) -> Effect[bool, Never, Never]:
@@ -92,12 +92,20 @@ class Enqueue[A, E = Never](ABC):
     def flush(self) -> Effect[None, Never, Never]:
         return sync(self.flush_unsafe)
 
+    @overload
+    def into[B, X, R](
+        self: Enqueue[B, Done], effect: Effect[X, Never, R]
+    ) -> Effect[bool, Never, R]: ...
+    @overload
     def into[B, F, X, R](
         self: Enqueue[B, F | Done], effect: Effect[X, F, R]
+    ) -> Effect[bool, Never, R]: ...
+    def into[B, X, R](
+        self: Enqueue[B, Any], effect: Effect[X, Any, R]
     ) -> Effect[bool, Never, R]:
         """1963-1991: publish the producer Exit, ignoring its success value."""
 
-        def publish(result: Exit[X, F]) -> Effect[bool, Never, Never]:
+        def publish(result: Exit[X, Any]) -> Effect[bool, Never, Never]:
             return self.fail_cause(result.cause) if isinstance(result, Failure) else self.end()
 
         return uninterruptible_mask(lambda restore: exit_(restore(effect)).flat_map(publish))

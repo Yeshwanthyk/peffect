@@ -51,6 +51,7 @@ from peffect import (
     Scope,
     Success,
     Tag,
+    TagBinding,
     acquire_release,
     ensuring,
     fork,
@@ -90,19 +91,37 @@ class Service2:
 class Service1Tag(Tag[Service1], key="Service1"): ...
 
 
+class Service1TagBinding(TagBinding[Service1, Service1Tag]): ...
+
+
 class Service2Tag(Tag[Service2], key="Service2"): ...
+
+
+class Service2TagBinding(TagBinding[Service2, Service2Tag]): ...
 
 
 class BoolTag(Tag[bool], key="boolean"): ...
 
 
+class BoolTagBinding(TagBinding[bool, BoolTag]): ...
+
+
 class Probe(Tag[str], key="Probe"): ...
+
+
+class ProbeBinding(TagBinding[str, Probe]): ...
 
 
 class Dep(Tag[int], key="Dep"): ...
 
 
+class DepBinding(TagBinding[int, Dep]): ...
+
+
 class Shared(Tag[dict[str, int]], key="Shared"): ...
+
+
+class SharedBinding(TagBinding[dict[str, int], Shared]): ...
 
 
 class Counter:
@@ -129,16 +148,18 @@ def _logged[S](
 
 
 def make_layer1(array: list[str]) -> Layer[Service1Tag]:
-    return Layer.effect(Service1Tag, _logged(array, ACQUIRE1, RELEASE1, Service1))
+    return Layer.effect(Service1TagBinding, _logged(array, ACQUIRE1, RELEASE1, Service1))
 
 
 def make_layer2(array: list[str]) -> Layer[Service2Tag]:
-    return Layer.effect(Service2Tag, _logged(array, ACQUIRE2, RELEASE2, Service2))
+    return Layer.effect(Service2TagBinding, _logged(array, ACQUIRE2, RELEASE2, Service2))
 
 
 def release_counted(released: Counter) -> Layer[Shared]:
     """:536 releaseCounted, with a Counter for the Ref."""
-    return Layer.effect(Shared, acquire_release(succeed({"n": 1}), lambda _s, _ex: released.bump()))
+    return Layer.effect(
+        SharedBinding, acquire_release(succeed({"n": 1}), lambda _s, _ex: released.bump())
+    )
 
 
 def open_all(*gates: Deferred[None]) -> Effect[None, Never, Never]:
@@ -161,7 +182,9 @@ async def test_layers_can_be_acquired_in_parallel():
     latch = Deferred[None].make_unsafe()
     layer1: Layer[Never] = Layer.effect_context(never)  # upstream infers Layer<never>
     layer2 = Layer.effect_context(
-        acquire_release(latch.succeed(None).map(BoolTag.context), lambda _c, _ex: succeed(None))
+        acquire_release(
+            latch.succeed(None).map(BoolTagBinding.context), lambda _c, _ex: succeed(None)
+        )
     )
     env = Layer.build(layer1.pipe(Layer.merge(layer2)))
 
@@ -191,8 +214,8 @@ async def test_memoizes_composed_layers_by_identity():
     composed parent was walked. Block 3 (`mergeAll(provided, Layer.fresh(provided))` builds 2)
     is not ported: Layer.fresh is outside this unit."""
     builds = Counter()
-    probe = Layer.from_build(lambda _m, _s: builds.bump().map(lambda _: Probe.context("x")))
-    dep = Layer.succeed(Dep, 1)
+    probe = Layer.from_build(lambda _m, _s: builds.bump().map(lambda _: ProbeBinding.context("x")))
+    dep = Layer.succeed(DepBinding, 1)
 
     provided = probe.pipe(Layer.provide(dep))
     await run_guarded(scoped(Layer.build(Layer.merge_all(provided, provided))))
@@ -224,7 +247,7 @@ async def test_interrupting_a_build_does_not_hang_current_or_later_requesters(in
 
     value = attempts.bump().flat_map(parks_first_attempt).as_({"n": 1})
     memo_map = Layer.make_memo_map_unsafe()
-    layer = Layer.effect(Shared, value)
+    layer = Layer.effect(SharedBinding, value)
 
     @gen
     def program():
@@ -405,7 +428,7 @@ async def test_forked_memo_maps_reuse_parent_layers_but_isolate_child_layers():
 
 def counted_resource(acquired: Counter, released: Counter) -> Layer[Shared]:
     return Layer.effect(
-        Shared,
+        SharedBinding,
         acquire_release(acquired.bump().as_({"n": 1}), lambda _s, _ex: released.bump()),
     )
 

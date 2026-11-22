@@ -46,7 +46,8 @@ def test_real_source_only_gate(tmp_path: Path):
         timeout=60,
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "all 26 source files" in result.stdout
+    count = len(list((ROOT / "src" / "peffect").rglob("*.py")))
+    assert f"all {count} source files" in result.stdout
 
 
 def test_missing_harrow_fails_closed(tmp_path: Path):

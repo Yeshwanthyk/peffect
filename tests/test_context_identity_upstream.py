@@ -25,6 +25,7 @@ from peffect import (
     Reference,
     Scope,
     Tag,
+    TagBinding,
     provide,
     run,
     run_exit,
@@ -82,7 +83,9 @@ def test_distinguishes_an_undefined_service_from_an_absent_service():
 
     class Undefined(Tag[int | None], key="ContextTest/Undefined"): ...
 
-    ctx = Undefined.context(1) | Undefined.context(None)
+    class UndefinedBinding(TagBinding[int | None, Undefined]): ...
+
+    ctx = UndefinedBinding.context(1) | UndefinedBinding.context(None)
     assert list(ctx.services.items()) == [("ContextTest/Undefined", None)]
     assert "ContextTest/Missing" not in ctx.services
 
@@ -143,18 +146,27 @@ async def test_distinct_declarations_with_one_key_are_one_service():
 
     class First(Tag[str], key="ContextTest/Same"): ...
 
+    class FirstBinding(TagBinding[str, First]): ...
+
     class Second(Tag[str], key="ContextTest/Same"): ...
+
+    class SecondBinding(TagBinding[str, Second]): ...
 
     class Other(Tag[str], key="ContextTest/Other"): ...
 
-    ctx = First.context("first") | Other.context("other") | Second.context("second")
+    ctx = (
+        FirstBinding.context("first")
+        | Other.context("other")
+        | SecondBinding.context("second")
+    )
     assert list(ctx.services.items()) == [
         ("ContextTest/Same", "second"),
         ("ContextTest/Other", "other"),
     ]
-    assert await run(provide(First.context("f") | Second.context("s"))(First().use())) == "s"
+    same_key = FirstBinding.context("f") | SecondBinding.context("s")
+    assert await run(provide(same_key)(First().use())) == "s"
     assert await run(provide(ctx)(First().use())) == "second"
-    assert First.context("x") == Second.context("x")
+    assert FirstBinding.context("x") == SecondBinding.context("x")
 
 
 async def test_reference_defaults_are_per_declaration_despite_one_key():
@@ -181,10 +193,12 @@ async def test_missing_service_reports_its_key():
 
     class Missing(Tag[int], key="ContextTest/MissingKey"): ...
 
+    class MissingBinding(TagBinding[int, Missing]): ...
+
     def drop(_: ContextMap) -> ContextMap:
         return EMPTY_CONTEXT
 
-    ex = await run_exit(provide(Missing.context(0))(update_context(Missing().use(), drop)))
+    ex = await run_exit(provide(MissingBinding.context(0))(update_context(Missing().use(), drop)))
     assert isinstance(ex, Failure)
     (defect,) = ex.cause.defects
     assert isinstance(defect, MissingService) and defect.tag is Missing

@@ -1,0 +1,233 @@
+title Effect v4 parity delivery DAG
+sub Read the numbered tabs in order. Complete DAG includes every dependency. All work is planned.
+== graph 1. Foundations
+view: flow
+P00: P00 Contract + baseline @docs/PARITY_PLAN.md:64
+  does: Establish the contract and baseline
+  note: Planned. Required handoffs: none.
+P01: P01 Recovery fix @docs/PARITY_PLAN.md:65
+  does: Correct existing recovery semantics
+  note: Planned. Required handoffs: P00.
+P02: P02 Values + Context @docs/PARITY_PLAN.md:66
+  does: Complete values and service access
+  note: Planned. Required handoffs: P01.
+P03: P03 Execution APIs @docs/PARITY_PLAN.md:67
+  does: Complete execution and concurrency APIs
+  note: Planned. Required handoffs: P01.
+P04: P04 Lifetime + coordination @docs/PARITY_PLAN.md:68
+  does: Complete lifetime and coordination
+  note: Planned. Required handoffs: P02, P03.
+P00 -> P01
+P01 -> P02
+P01 -> P03
+P02 -> P04
+P03 -> P04
+== graph 2. Settings and retries
+view: flow
+P04: P04 Lifetime + coordination @docs/PARITY_PLAN.md:68
+  does: Complete lifetime and coordination
+  note: Planned. Required handoffs: P02, P03.
+P02: P02 Values + Context @docs/PARITY_PLAN.md:66
+  does: Complete values and service access
+  note: Planned. Required handoffs: P01.
+P05: P05 Layer + runtime @docs/PARITY_PLAN.md:69
+  does: Complete service construction and runtime
+  note: Planned. Required handoffs: P04.
+P06: P06 Time + output @docs/PARITY_PLAN.md:70
+  does: Complete clocks, console and test services
+  note: Planned. Required handoffs: P04.
+P07: P07 Random @docs/PARITY_PLAN.md:71
+  does: Add Random
+  note: Planned. Required handoffs: P02.
+P08: P08 Schedule + jitter @docs/PARITY_PLAN.md:72
+  does: Complete Schedule and drivers
+  note: Planned. Required handoffs: P06, P07.
+P09: P09 ConfigProvider @docs/PARITY_PLAN.md:73
+  does: Add configuration sources and decoding contract
+  note: Planned. Required handoffs: P02, P05.
+P10: P10 Typed Config @docs/PARITY_PLAN.md:74
+  does: Add typed Config
+  note: Planned. Required handoffs: P09.
+P11: P11 Cache completion @docs/PARITY_PLAN.md:75
+  does: Complete Cache
+  note: Planned. Required handoffs: P04, P05, P06.
+P02 -> P04
+P04 -> P05
+P04 -> P06
+P02 -> P07
+P06 -> P08
+P07 -> P08
+P02 -> P09
+P05 -> P09
+P09 -> P10
+P04 -> P11
+P05 -> P11
+P06 -> P11
+== graph 3. Streaming
+view: flow
+P04: P04 Lifetime + coordination @docs/PARITY_PLAN.md:68
+  does: Complete lifetime and coordination
+  note: Planned. Required handoffs: P02, P03.
+P08: P08 Schedule + jitter @docs/PARITY_PLAN.md:72
+  does: Complete Schedule and drivers
+  note: Planned. Required handoffs: P06, P07.
+P12: P12 Fiber collections + PubSub @docs/PARITY_PLAN.md:76
+  does: Add background collections and broadcast
+  note: Planned. Required handoffs: P04.
+P13: P13 Pull + stream design @docs/PARITY_PLAN.md:77
+  does: Finish Pull and settle stream execution
+  note: Planned. Required handoffs: P04.
+P14: P14 Channel @docs/PARITY_PLAN.md:78
+  does: Implement Channel contract
+  note: Planned. Required handoffs: P13.
+P15: P15 Stream @docs/PARITY_PLAN.md:79
+  does: Implement Stream
+  note: Planned. Required handoffs: P08, P12, P14.
+P16: P16 Sink @docs/PARITY_PLAN.md:80
+  does: Implement Sink
+  note: Planned. Required handoffs: P15.
+P04 -> P12
+P04 -> P13
+P13 -> P14
+P08 -> P15
+P12 -> P15
+P14 -> P15
+P15 -> P16
+== graph 4. Integration
+view: flow
+P05: P05 Layer + runtime @docs/PARITY_PLAN.md:69
+  does: Complete service construction and runtime
+  note: Planned. Required handoffs: P04.
+P06: P06 Time + output @docs/PARITY_PLAN.md:70
+  does: Complete clocks, console and test services
+  note: Planned. Required handoffs: P04.
+P12: P12 Fiber collections + PubSub @docs/PARITY_PLAN.md:76
+  does: Add background collections and broadcast
+  note: Planned. Required handoffs: P04.
+P17: P17 Observability @docs/PARITY_PLAN.md:81
+  does: Complete observability
+  note: Planned. Required handoffs: P05, P06, P12.
+P08: P08 Schedule + jitter @docs/PARITY_PLAN.md:72
+  does: Complete Schedule and drivers
+  note: Planned. Required handoffs: P06, P07.
+P10: P10 Typed Config @docs/PARITY_PLAN.md:74
+  does: Add typed Config
+  note: Planned. Required handoffs: P09.
+P11: P11 Cache completion @docs/PARITY_PLAN.md:75
+  does: Complete Cache
+  note: Planned. Required handoffs: P04, P05, P06.
+P16: P16 Sink @docs/PARITY_PLAN.md:80
+  does: Implement Sink
+  note: Planned. Required handoffs: P15.
+P18: P18 Application integration @docs/PARITY_PLAN.md:82
+  does: Integrate application contracts
+  note: Planned. Required handoffs: P08, P10, P11, P16, P17.
+P19: P19 Parity acceptance + lessons @docs/PARITY_PLAN.md:83
+  does: Close the ledger and teach bottom-up
+  note: Planned. Required handoffs: P18.
+P05 -> P17
+P06 -> P17
+P12 -> P17
+P06 -> P08
+P05 -> P11
+P06 -> P11
+P08 -> P18
+P10 -> P18
+P11 -> P18
+P16 -> P18
+P17 -> P18
+P18 -> P19
+== graph Complete DAG
+view: flow
+P00: P00 Contract + baseline @docs/PARITY_PLAN.md:64
+  does: Establish the contract and baseline
+  note: Planned. Required handoffs: none.
+P01: P01 Recovery fix @docs/PARITY_PLAN.md:65
+  does: Correct existing recovery semantics
+  note: Planned. Required handoffs: P00.
+P02: P02 Values + Context @docs/PARITY_PLAN.md:66
+  does: Complete values and service access
+  note: Planned. Required handoffs: P01.
+P03: P03 Execution APIs @docs/PARITY_PLAN.md:67
+  does: Complete execution and concurrency APIs
+  note: Planned. Required handoffs: P01.
+P04: P04 Lifetime + coordination @docs/PARITY_PLAN.md:68
+  does: Complete lifetime and coordination
+  note: Planned. Required handoffs: P02, P03.
+P05: P05 Layer + runtime @docs/PARITY_PLAN.md:69
+  does: Complete service construction and runtime
+  note: Planned. Required handoffs: P04.
+P06: P06 Time + output @docs/PARITY_PLAN.md:70
+  does: Complete clocks, console and test services
+  note: Planned. Required handoffs: P04.
+P07: P07 Random @docs/PARITY_PLAN.md:71
+  does: Add Random
+  note: Planned. Required handoffs: P02.
+P08: P08 Schedule + jitter @docs/PARITY_PLAN.md:72
+  does: Complete Schedule and drivers
+  note: Planned. Required handoffs: P06, P07.
+P09: P09 ConfigProvider @docs/PARITY_PLAN.md:73
+  does: Add configuration sources and decoding contract
+  note: Planned. Required handoffs: P02, P05.
+P10: P10 Typed Config @docs/PARITY_PLAN.md:74
+  does: Add typed Config
+  note: Planned. Required handoffs: P09.
+P11: P11 Cache completion @docs/PARITY_PLAN.md:75
+  does: Complete Cache
+  note: Planned. Required handoffs: P04, P05, P06.
+P12: P12 Fiber collections + PubSub @docs/PARITY_PLAN.md:76
+  does: Add background collections and broadcast
+  note: Planned. Required handoffs: P04.
+P13: P13 Pull + stream design @docs/PARITY_PLAN.md:77
+  does: Finish Pull and settle stream execution
+  note: Planned. Required handoffs: P04.
+P14: P14 Channel @docs/PARITY_PLAN.md:78
+  does: Implement Channel contract
+  note: Planned. Required handoffs: P13.
+P15: P15 Stream @docs/PARITY_PLAN.md:79
+  does: Implement Stream
+  note: Planned. Required handoffs: P08, P12, P14.
+P16: P16 Sink @docs/PARITY_PLAN.md:80
+  does: Implement Sink
+  note: Planned. Required handoffs: P15.
+P17: P17 Observability @docs/PARITY_PLAN.md:81
+  does: Complete observability
+  note: Planned. Required handoffs: P05, P06, P12.
+P18: P18 Application integration @docs/PARITY_PLAN.md:82
+  does: Integrate application contracts
+  note: Planned. Required handoffs: P08, P10, P11, P16, P17.
+P19: P19 Parity acceptance + lessons @docs/PARITY_PLAN.md:83
+  does: Close the ledger and teach bottom-up
+  note: Planned. Required handoffs: P18.
+P00 -> P01
+P01 -> P02
+P01 -> P03
+P02 -> P04
+P03 -> P04
+P04 -> P05
+P04 -> P06
+P02 -> P07
+P06 -> P08
+P07 -> P08
+P02 -> P09
+P05 -> P09
+P09 -> P10
+P04 -> P11
+P05 -> P11
+P06 -> P11
+P04 -> P12
+P04 -> P13
+P13 -> P14
+P08 -> P15
+P12 -> P15
+P14 -> P15
+P15 -> P16
+P05 -> P17
+P06 -> P17
+P12 -> P17
+P08 -> P18
+P10 -> P18
+P11 -> P18
+P16 -> P18
+P17 -> P18
+P18 -> P19

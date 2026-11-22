@@ -22,7 +22,7 @@ interrupter. The model is `FiberKernel.tla`. The same promises are tested on the
 | `Park`, `ExtResume` | `core.Async._eval` (register, `_park`), its `resume` with the `Park.done` guard calling `fiber.evaluate` |
 | `Eval` "mask" / "unmask" / "enable" | `uninterruptible`; `SetInterruptible.on_any` delivering through `take_interrupt` |
 | `Done`, `AwaitPark` | `Fiber._done` (`_ending`, interrupt children), `_await_all`, `_publish`, `add_observer` |
-| `Eval` "fork", `Init` | `fiber._start` via `fork` (`fork_daemon` shares it; a parentless child isn't modeled); default or inherited interruptibility is installed before either startup path; `start_immediately=True` pushes the child's `evaluate` over the parent's, otherwise the start is queued on the parent's dispatcher. `Init` starts P running: `run_exit` evaluates the root at once |
+| `Eval` "fork", `Init` | `fiber._start` via `fork` (`fork_daemon` shares it; a parentless child isn't modeled, and `fork`'s `on_exit` is always None); default or inherited interruptibility is installed before either startup path; `start_immediately=True` pushes the child's `evaluate` over the parent's, otherwise the start is queued on the parent's dispatcher. `Init` starts P running: `run_exit` evaluates the root at once |
 
 **Not modeled: context.** The model has no context state. `update_context`, `RestoreContext`,
 `Fiber.swap_context` and the context a fork passes on are proven by `tests/test_context.py`
@@ -32,7 +32,94 @@ Why the model's pass still means something with them added (an argument, not a c
 nor holds back an interrupt, and the model's "the interrupt unwinds to the top" still describes
 the code.
 
-**Sync:** 2026-11-16, deferred-wake correction: `WakeBudget=1` exercises fresh queued Parks
+**Sync:** 2026-11-18, runtime frame annotations and runner call forms: no modeled
+transition changed. Failure annotations are attached before continuation unwinding;
+interrupt merging compares IDs and backing annotation-map identity without payload equality.
+Frame values, Context contents and annotation identity are outside the model. The live Bun
+oracle, retention probes and targeted mutants cover those contracts. Evidence:
+`/var/folders/rf/y4ygjrb13bd2nzm69xrc22h40000gn/T/peffect-runtime-annotations.yIk6dc`:
+3,513 states and 24 linked tests passed, all nine breaks failed as expected, and the
+child-wait mutation had a green baseline and red mutant. Completed-context retention
+remains a documented difference from upstream.
+
+**Sync:** 2026-11-18, adopted dispatcher flush: no modeled transition changed.
+Adopted tasks remain in a dispatcher-owned per-loop ready queue; flush and scheduled drain
+consume the same queue while unrelated held tasks stay separate. This ownership and ordering
+contract remains outside the model. Runtime evidence covers priority/FIFO, repeated and
+reentrant flush, no duplicates and later daemon adoption on another loop. Evidence:
+`/var/folders/rf/y4ygjrb13bd2nzm69xrc22h40000gn/T/peffect-adopted-flush.Fs0u9V`:
+formal and 24 linked tests pass, all nine breaks fail as intended, and the child-wait mutant
+fails after a green baseline. Loop adoption remains sequential.
+
+**Sync:** 2026-11-18, selective mixed-queue handoff: no modeled transition changed.
+Queued starts carry their fiber owner so a handoff partitions built-in batches and leaves
+unrelated daemon starts queued. Later explicit handoff or interruption can still reach them.
+Priority/FIFO, mixed enqueue orders, delayed completion/interruption and sequential cross-loop
+ownership are runtime contracts, not TLA+ claims. Evidence:
+`/var/folders/rf/y4ygjrb13bd2nzm69xrc22h40000gn/T/peffect-mixed-tasks.pA5pet`:
+formal and 24 linked tests pass, nine negative configurations fail, and the child-wait mutation
+is killed after a passing baseline. Simultaneous adoption on two loops is outside this proof.
+
+**Sync:** 2026-11-18, shared-build and racer handoff: no modeled transition changed.
+The live dependency graph is validated before loop assignment; built-in dispatcher batches
+are handed off in enqueue order, including queued child starts on a previous dispatcher.
+Every managed waiter links the shared build, and races link their live workers without changing
+lifetime ownership. Loop fields, dependency links and dispatcher batches are outside the model.
+Runtime tests cover second-waiter adoption, foreign-thread race completion, unrelated daemons,
+and cross-loop rejection without partial mutation. Evidence:
+`/var/folders/rf/y4ygjrb13bd2nzm69xrc22h40000gn/T/peffect-handoff.eGMHGG`;
+`formal.log` passes all rules and 24 linked tests, all nine `breaks.log` cases fail as intended,
+and `mutations.log` records a green baseline and killed child-wait mutation.
+
+**Sync:** 2026-11-18, review repairs: traversal admission is reserved before user code,
+with one driver owning refill and publication. Loop handoff follows weak invocation-dependent
+edges for traversal workers and managed builds; these edges do not change lifetime ownership.
+Sync flushing does not create a dispatcher, and a departing Python waiter removes its observer
+in `finally`. These alter no modeled transition; admission, loop ownership and observer retention
+remain outside this model. The repaired runtime regressions live in `tests/test_fiber_core_parity.py`.
+Evidence: `/var/folders/rf/y4ygjrb13bd2nzm69xrc22h40000gn/T/peffect-repair.qBKUTb`:
+`formal.log` passes all rules and 24 linked tests, `breaks.log` records all nine negative
+configurations failing, and `mutations.log` records a green baseline and killed child-wait mutation.
+
+**Sync:** 2026-11-18, collection, callback and synchronous runner additions: no modeled
+transition changed. Collection and join state is invocation-local; suspension, interruption,
+publication and observer dispatch use the existing kernel paths. Sync runners flush the root
+dispatcher through existing Drive steps, and expose a still-live fiber rather than changing
+its terminal state. `bind_current_loop` assigns asyncio ownership (not represented in this
+model) before a boundary helper awaits or interrupts the tree. The model does not prove
+loop handoff, collection results, retention or AsyncFiberError ownership. Concrete evidence
+is in `tests/test_fiber_core_parity.py`, including foreign-thread completion and masked
+asynchronous cleanup. Worker evidence: `peffect-fiber-verify.HCoTcV/formal-final.log` reports
+3513 states, depth 26, all eight rules and 24 linked tests passing; all nine Break configs
+are red, and `mutations-final.log` records a green baseline and killed child-wait mutation.
+Evidence directory: `/var/folders/rf/y4ygjrb13bd2nzm69xrc22h40000gn/T/peffect-fiber-verify.HCoTcV`.
+
+**Sync:** 2026-11-17, `fork_daemon(..., on_exit=cb)`: no model transition changed. `_start`
+takes an optional trailing `on_exit` and registers it with the existing `add_observer` before
+either startup path; supervised `fork` passes None, so the modeled `Eval` "fork" step is the
+same code, and the model's premise that a fiber whose queued start has not run has no observers
+still holds for every modeled fiber. A daemon is parentless and not modeled. What is new is
+callback content, which the model never describes: `tests/test_fork_observer.py` proves the
+observer runs once on synchronous, async, queued and pre-start-interrupted children, after the
+child's supervised children end, and that a raising observer is reported without changing the
+Exit; the Cache tests prove its use. Evidence: main exits 0 (TLC 1.7.4, 2857 states, depth 24,
+all rules hold, 24 linked tests pass); all eight `Break_*.cfg` go red; `scripts/check_mutations.py`
+passes (green baseline, `skip_child_wait` killed). `Break_old_done` violates K7, deadlock and
+AllPublish, not K1: the Breaks table row is corrected to match.
+
+**Sync:** 2026-11-17, inline Sync and pure continuation delivery: `Fiber.continue_with`
+consumes a deferred interrupt only when interruptible, and `succeed_with` returns every 32nd
+hop to the run loop. The model now runs `sync` instructions inside and outside C's mask and
+after P enables interruption; the Sync step may request its own interrupt. Main: TLC 1.7.4,
+3513 states, depth 26, all eight rules hold; 24 linked tests pass. All nine Break configs
+go red, including `Break_no_inline_mask_check.cfg`, which violates K6. The existing isolated
+`skip_child_wait` mutation has a green baseline and red linked assertion. The model abstracts
+the 32-hop counter and therefore cannot catch an omitted inline delivery check if a later loop
+check still catches the interrupt; pinned Bun runtime comparisons in
+`tests/test_inline_delivery.py` and the 0–31 offset sweep in `tests/test_transform_parity.py`
+cover that delivery boundary.
+
+Previous Sync, 2026-11-16, deferred-wake correction: `WakeBudget=1` exercises fresh queued Parks
 from immediate start, Async resume and interrupt. `Drive` accepts the queued step only for
 its current token, and asyncio `call_soon` steps run from the loop, outside nested dispatcher
 flushes. TLC 1.7.4 checks 2857 states, depth 24, all rules hold; 24 linked tests pass. The
@@ -219,8 +306,9 @@ the trace shows it nested.
 
 | config | code change it mirrors | goes red on |
 |---|---|---|
-| `Break_old_done.cfg` | `_done` waits for children through observers outside the run loop (the pre-fix code) | K1, K7, deadlock, AllPublish |
+| `Break_old_done.cfg` | `_done` waits for children through observers outside the run loop (the pre-fix code) | K7, deadlock, AllPublish |
 | `Break_no_mask_check.cfg` | `interrupt_unsafe` runs a fiber that is not running without checking `interruptible` | K6 |
+| `Break_no_inline_mask_check.cfg` | inline Sync consumes a deferred interrupt while masked | K6 |
 | `Break_no_park_done.cfg` | `Async` resume ignores `park.done` | K3, K7, deadlock, AllPublish |
 | `Break_no_token_claim.cfg` | `yield_now`'s queued step ignores `park.done` (runs unless exited) | K1, K3, deadlock, AllPublish |
 | `Break_no_deferred_token.cfg` | a depth-deferred `call_soon` step ignores its fresh Park token | K7 |

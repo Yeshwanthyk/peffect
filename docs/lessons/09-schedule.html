@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Schedule: when does the next attempt run?</title>
+<style>
+body{font:16px/1.55 system-ui;max-width:960px;margin:40px auto;padding:0 24px;color:#172033;background:#f6f8fb}h1{font-size:32px}h2{margin-top:32px}pre{background:#172033;color:#e4eaf5;padding:20px;overflow:auto;border-radius:10px}table{border-collapse:collapse;width:100%;background:white}th,td{text-align:left;vertical-align:top;padding:12px;border-bottom:1px solid #dce3ed}.states{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.state{border:2px solid #607798;border-radius:12px;background:white;padding:18px;flex:1;min-width:170px}.state strong{display:block}.note{border-left:4px solid #307a89;padding:12px 18px;background:#e7f2f4}code{font-family:ui-monospace,monospace}
+</style></head><body>
+<h1>Schedule: when does the next attempt run?</h1>
+<p>A <code>Schedule[Out, In, E, R]</code> is a policy value. It holds no counters. Each run of <code>retry</code> or <code>repeat</code> allocates its own stepper, so one policy can drive any number of concurrent or repeated runs without sharing state.</p>
+<div class="states" aria-label="One step"><div class="state"><strong>Allocate</strong>Once per run.<br>May read services (R) or fail (E).</div><span>→ input →</span><div class="state"><strong>Step</strong><code>(now, input)</code> on the fiber's Clock.<br>Returns <code>(output, delay)</code>.</div><span>→ sleep delay →</span><div class="state"><strong>Run again</strong>…or the step fails with <code>Done(output)</code>: the schedule is complete.</div></div>
+<p>Completion is a typed <code>Done</code> in the step's error channel, as in Pull. A real step failure (a predicate that fails, a custom stepper's error) is distinct from completion and fails the whole retry or repeat.</p>
+<h2>The HTTP worker policy</h2>
+<pre>from peffect.retry import retry
+from peffect.schedule import exponential, up_to
+
+def is_transient(error: HttpError) -> bool:
+    return isinstance(error, (ConnectError, ServiceUnavailable))
+
+body = yield from retry(
+    fetch(url),
+    up_to(exponential("100 millis"), times=3),  # waits 100, 200, 400 ms
+    while_=is_transient,                        # a NotFound fails at once
+)</pre>
+<p>Attempts run at 0, 100, 300 and 700 ms. When the schedule completes, the retry fails with the <em>last</em> error. <code>while_</code> is checked after the schedule's own step, so a permanent error fails without waiting a delay.</p>
+<h2>Constructors and combinators</h2>
+<table><tr><th>Name</th><th>Delay</th><th>Output</th></tr>
+<tr><td><code>spaced(d)</code></td><td>Constant <code>d</code></td><td>Recurrence count from 0</td></tr>
+<tr><td><code>forever</code></td><td>Zero</td><td>Recurrence count</td></tr>
+<tr><td><code>recurs(n)</code></td><td>Zero, then stop after <code>n</code> recurrences</td><td>Recurrence count</td></tr>
+<tr><td><code>exponential(base, factor=2)</code></td><td><code>base·factor<sup>n</sup></code>; overflow is an infinite delay</td><td>The delay</td></tr>
+<tr><td><code>up_to(s, times=, duration=)</code></td><td><code>s</code>'s, bounded by count and elapsed time</td><td><code>s</code>'s</td></tr>
+<tr><td><code>while_(s, predicate)</code></td><td><code>s</code>'s while the predicate on the step's Metadata holds</td><td><code>s</code>'s</td></tr>
+<tr><td><code>passthrough(s)</code></td><td><code>s</code>'s</td><td>The step's input</td></tr></table>
+<p>Durations are decoded when the schedule is built: <code>spaced("soon")</code> raises at once, not on the first retry. Bare numbers are milliseconds, as for <code>sleep</code>.</p>
+<h2>retry and repeat</h2>
+<table><tr><th></th><th>Steps with</th><th>Succeeds with</th><th>Fails with</th></tr>
+<tr><td><code>retry(eff, schedule)</code></td><td>Each typed error</td><td><code>eff</code>'s value</td><td>The last error, or the schedule's own failure</td></tr>
+<tr><td><code>repeat(eff, schedule)</code></td><td>Each success</td><td>The schedule's completion output (<code>recurs(3)</code> gives 3)</td><td>The first failure</td></tr>
+<tr><td><code>repeat(eff, times=n)</code></td><td>Each success</td><td>The last value; <code>eff</code> runs <code>n + 1</code> times</td><td>The first failure</td></tr></table>
+<p>The schedule is one argument, positional or keyword; <code>while_</code>, <code>until</code> and <code>times</code> are keyword-only. Given any option, the schedule is wrapped in <code>passthrough</code> and the options are checked in that order after each step. A predicate may return an effect; its failure fails the run. <code>retry_or_else</code> and <code>repeat_or_else</code> hand the exhausted or failed case to a fallback.</p>
+<h2>What is retried</h2>
+<div class="note">A cause is recoverable when it holds a typed failure and no defect. An interruption next to a typed failure does not block recovery. A cause with a defect passes through with its typed failures turned into defects. A cause that is only interruption is never retried.</div>
+<p>Interrupting the retrying fiber during a backoff interrupts the sleep: no further attempt starts, and finalizers run. An attempt's side effects are not rolled back; make retried requests idempotent, or record acknowledgments, as with the Queue.</p>
+<h2>Metadata</h2>
+<p>Every run of the effect sees <code>CurrentMetadata</code>: the default (attempt 0) on the first run, then the attempt, input, output, delay and elapsed time of the step that led to it. It is provided per run, so a nested retry sees its own metadata and the caller's value is restored however the run ends, including interruption.</p>
+<h2>Types</h2>
+<p>A schedule's input must accept the effect's whole error type: a <code>Schedule[_, Transient]</code> cannot retry an effect failing with <code>Transient | Fatal</code>. Use <code>Schedule[_, object]</code> constructors and select with <code>while_</code>. The schedule's E and R join the result: a custom stepper that reads a service leaves that service in R until it is provided.</p>
+<p>Not ported in this slice: jitter (needs Random), the both/either/andThen algebra, map/tap/delay modifiers, the builder-function overload and refinement narrowing of predicates. Source: pinned Effect v4 <code>Schedule.ts</code> and <code>internal/schedule.ts</code>; references are in the module docstrings of <code>peffect.schedule</code> and <code>peffect.retry</code>.</p>
+</body></html>

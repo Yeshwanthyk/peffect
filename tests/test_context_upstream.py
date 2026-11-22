@@ -20,6 +20,7 @@ from peffect import (
     MissingService,
     Reference,
     Tag,
+    TagBinding,
     on_exit,
     provide,
     run,
@@ -27,16 +28,27 @@ from peffect import (
     sync,
     update_context,
 )
+from peffect.context import get_option, get_or_else, get_unsafe
 from peffect.core import AnyFiber, WithFiber
+from peffect.option import Some
 
 
 class A(Tag[int], key="ContextTest/A"): ...
 
 
+class ABinding(TagBinding[int, A]): ...
+
+
 class B(Tag[int], key="ContextTest/B"): ...
 
 
+class BBinding(TagBinding[int, B]): ...
+
+
 class C(Tag[int], key="ContextTest/C"): ...
+
+
+class CBinding(TagBinding[int, C]): ...
 
 
 # -- Context.test.ts ------------------------------------------------------------------------------
@@ -44,8 +56,8 @@ class C(Tag[int], key="ContextTest/C"): ...
 
 def test_keeps_the_source_immutable_across_additions():
     """Context.test.ts:17 "keeps the source immutable across additions"."""
-    source = A.context(1)
-    result = source | B.context(2)
+    source = ABinding.context(1)
+    result = source | BBinding.context(2)
 
     assert list(source.services.items()) == [(A.key, 1)]
     assert list(result.services.items()) == [(A.key, 1), (B.key, 2)]
@@ -60,7 +72,12 @@ def test_preserves_insertion_order_for_replacements_and_appends():
             return 0
 
     context = (
-        Context.empty() | A.context(1) | Ref.context(2) | B.context(3) | A.context(4) | C.context(5)
+        Context.empty()
+        | ABinding.context(1)
+        | Ref.context(2)
+        | BBinding.context(3)
+        | ABinding.context(4)
+        | CBinding.context(5)
     )
 
     assert list(context.services.items()) == [(A.key, 4), (Ref.key, 2), (B.key, 3), (C.key, 5)]
@@ -69,21 +86,32 @@ def test_preserves_insertion_order_for_replacements_and_appends():
 async def test_distinguishes_an_undefined_service_from_an_absent_service():
     """Context.test.ts:104 "distinguishes an undefined service from an absent service".
 
-    JS `undefined` is Python `None`. Upstream's pure getters (getOption, getUnsafe, getOrElse,
-    get) have no peffect equivalent; membership in `services` and a lookup inside `provide`
-    say the same things. The `Context.pick` lines are not ported (no pick API)."""
+    JS `undefined` is Python `None`. `Context.get(context, Ref)` is the classmethod
+    `Ref.get(context)` (a module `get` can't check membership in Python); the other getters are
+    `peffect.context.get_option`, `get_unsafe` and `get_or_else`. The `Context.pick` lines are not
+    ported (no pick API)."""
 
     class Undefined(Tag[int | None], key="ContextTest/Undefined"): ...
 
+    class UndefinedBinding(TagBinding[int | None, Undefined]): ...
+
     class Missing(Tag[None], key="ContextTest/Missing"): ...
+
+    class MissingBinding(TagBinding[None, Missing]): ...
 
     class Ref(Reference[str | None], key="ContextTest/UndefinedRef"):
         @classmethod
         def default(cls) -> str | None:
             return "default"
 
-    context = Undefined.context(1) | Undefined.context(None) | Ref.context(None)
+    context = UndefinedBinding.context(1) | UndefinedBinding.context(None) | Ref.context(None)
 
+    assert get_option(context, Undefined) == Some(None)
+    assert get_option(context, Missing) is None
+    assert get_unsafe(context, Undefined) is None
+    assert get_or_else(context, Undefined, lambda: 1) is None
+    assert get_option(context, Ref) == Some(None)
+    assert Ref.get(context) is None
     assert Undefined.key in context.services  # getOption(Undefined) is Some
     assert Missing.key not in context.services  # getOption(Missing) is None
     assert context.services[Undefined.key] is None  # getUnsafe / getOrElse give undefined
@@ -91,7 +119,7 @@ async def test_distinguishes_an_undefined_service_from_an_absent_service():
     assert await run(provide(context)(Undefined().use())) is None
     assert await run(provide(context)(Ref().use())) is None  # get(Ref): not the default
     missing = await run_exit(
-        provide(Missing.context(None))(update_context(Missing().use(), lambda _: {}))
+        provide(MissingBinding.context(None))(update_context(Missing().use(), lambda _: {}))
     )
     assert isinstance(missing, Failure)
     assert isinstance(missing.cause.defects[0], MissingService)
@@ -99,7 +127,7 @@ async def test_distinguishes_an_undefined_service_from_an_absent_service():
 
 def test_supports_the_readonly_map_surface_through_services():
     """Context.test.ts:278 "supports the ReadonlyMap surface through mapUnsafe"."""
-    context = A.context(1) | B.context(2)
+    context = ABinding.context(1) | BBinding.context(2)
     visited = [(key, value) for key, value in context.services.items()]  # forEach
 
     assert len(context.services) == 2
@@ -120,11 +148,11 @@ def test_supports_equality():
     pin upstream's definition (Context.ts:637-649): equal when both are Contexts with the same
     size, keys and equal values, regardless of order, and the hash is the size. A plain
     mapping with the same items is not a Context, so it is not equal."""
-    left = A.context(1) | B.context(2)
-    right = B.context(2) | A.context(1)
+    left = ABinding.context(1) | BBinding.context(2)
+    right = BBinding.context(2) | ABinding.context(1)
 
     assert left == right
-    assert left != A.context(2)
+    assert left != ABinding.context(2)
     assert hash(left) == hash(right)
     assert left != {A.key: 1, B.key: 2}
     assert left != left.services
@@ -132,8 +160,8 @@ def test_supports_equality():
 
 def test_merges_with_right_bias_and_preserves_empty_operand_identity():
     """Context.test.ts:304 "merges with right bias and preserves empty operand identity"."""
-    left = A.context(1) | B.context(2)
-    right = A.context(3) | C.context(4)
+    left = ABinding.context(1) | BBinding.context(2)
+    right = ABinding.context(3) | CBinding.context(4)
     merged = left | right
 
     assert (Context.empty() | left) is left
@@ -144,8 +172,8 @@ def test_merges_with_right_bias_and_preserves_empty_operand_identity():
 async def test_resolves_reference_defaults_lazily_and_caches_them():
     """Context.test.ts:332 "resolves reference defaults lazily and caches them".
 
-    Upstream reads the default with the pure `Context.get(Context.empty(), Ref)`; here the
-    lookup is `Ref().use()` with nothing provided. The `pick` line is not ported."""
+    `Context.get(context, Ref)` is `Ref.get(context)`; the effect lookup `Ref().use()` shares the
+    same cached default. The `pick` line is not ported."""
     calls: list[int] = []
 
     class Ref(Reference[object], key="ContextTest/LazyRef"):
@@ -154,8 +182,12 @@ async def test_resolves_reference_defaults_lazily_and_caches_them():
             calls.append(1)
             return {}
 
+    context = Context.empty()
+
     assert calls == []
-    first = await run(Ref().use())
+    first = Ref.get(context)
+    assert calls == [1]
+    assert Ref.get(context) is first
     assert calls == [1]
     assert await run(Ref().use()) is first
     assert calls == [1]
@@ -169,9 +201,11 @@ async def test_context_service():
 
     class ATag(Tag[str], key="ATag"): ...
 
+    class ATagBinding(TagBinding[str, ATag]): ...
+
     seen: list[str] = []
     eff = ATag().use().flat_map(lambda a: sync(lambda: seen.append(a)))
-    await run(provide(ATag.context("A"))(eff))
+    await run(provide(ATagBinding.context("A"))(eff))
     assert seen == ["A"]
 
 
@@ -186,6 +220,8 @@ async def test_provide_service_restores_the_original_context_if_interrupted_befo
     assertion is upstream's: the finalizer outside sees the *same* context object as before."""
 
     class Value(Tag[int], key="InterruptedValue"): ...
+
+    class ValueBinding(TagBinding[int, Value]): ...
 
     me: list[AnyFiber] = []
     original: list[ContextMap] = []
@@ -206,7 +242,7 @@ async def test_provide_service_restores_the_original_context_if_interrupted_befo
         return WithFiber(lambda f: sync(lambda: observed.append(f.context)))
 
     child = WithFiber(grab).pipe(on_exit(observe))
-    ex = await run_exit(provide(Value.context(1))(child))
+    ex = await run_exit(provide(ValueBinding.context(1))(child))
 
     assert isinstance(ex, Failure) and ex.cause.is_interrupted  # the interrupt landed
     assert ran == []
@@ -218,14 +254,16 @@ def test_equality_handles_nan_and_cycles():
 
     class Value(Tag[object], key="ContextTest/Value"): ...
 
-    assert Value.context(float("nan")) == Value.context(float("nan"))
+    class ValueBinding(TagBinding[object, Value]): ...
+
+    assert ValueBinding.context(float("nan")) == ValueBinding.context(float("nan"))
     left: list[object] = []
     right: list[object] = []
     left.append(left)
     right.append(right)
-    assert Value.context(left) == Value.context(right)
+    assert ValueBinding.context(left) == ValueBinding.context(right)
     right.append(1)
-    assert Value.context(left) != Value.context(right)
+    assert ValueBinding.context(left) != ValueBinding.context(right)
 
 
 def test_equality_checks_data_beyond_a_cycle():
@@ -233,10 +271,12 @@ def test_equality_checks_data_beyond_a_cycle():
 
     class Value(Tag[object], key="ContextTest/Value"): ...
 
+    class ValueBinding(TagBinding[object, Value]): ...
+
     left: dict[str, object] = {}
     right: dict[str, object] = {}
     left.update(loop=left, value=[float("nan"), 1])
     right.update(loop=right, value=[float("nan"), 1])
-    assert Value.context(left) == Value.context(right)
+    assert ValueBinding.context(left) == ValueBinding.context(right)
     right["value"] = [float("nan"), 2]
-    assert Value.context(left) != Value.context(right)
+    assert ValueBinding.context(left) != ValueBinding.context(right)

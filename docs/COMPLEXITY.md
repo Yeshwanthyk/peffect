@@ -82,3 +82,86 @@ are process-local: only reason kinds/payloads and their order are compared, not 
 Python structural container/custom equality and float-subclass handling are explicitly separate
 adaptation tests, **not** assertions of JavaScript parity. These are finite observed probes,
 not universal equivalence, arbitrary-interleaving proofs or performance measurements.
+
+## Cause and Exit metadata and call forms
+
+The metadata/call-form review updates Cause from 44/61 branches/cognitive to 62/83
+and Exit from 23/28 to 29/38. Individual maxima remain 7/12 and 5/7; neither has a
+callback-family finding. Reason snapshots are immutable Context values. Annotation
+merging builds local replacements, and no callback writes shared annotation state.
+Map callbacks run synchronously in reason order; a raise propagates to the caller.
+Data-last closures capture immutable operation arguments and allocate no lifecycle
+state, observers or cleanup obligations. Reader wrappers have explicit sharing rules:
+reason reads share the immutable map; aggregate reads copy it.
+
+The competing mutable shared-map design would remove allocation but would violate
+snapshot ownership and observable interrupt equality. A global payload cache is not
+introduced: strong snapshots can retain payload cycles, while weak snapshots can lose
+upstream carryover. That parity gap remains open. The policy update records added
+contracts, not a complexity reduction or a complete metadata-parity claim. Native
+reports: `/tmp/peffect-metadata-integration-metrics`. Runtime evidence is the live
+Cause/Exit metadata differential and focused integration tests.
+
+
+## Runtime annotations and core call forms integration
+
+Reviewed the complete dispatch families rather than treating their wrappers as independent
+reductions. Core call forms retain the existing recovery/continuation owners; Context getters
+share `_lookup`; Scope forms share `_UseScope` and the same restoration-before-close path.
+The additional closures capture operation arguments, not independent cancellation state.
+The Scope maximum cognitive score rises from 5 to 6 for argument-order dispatch; extracting
+each check would distribute one small dispatch decision without removing a branch.
+
+Frame snapshots contain immutable text and parent links. Failure delivery annotates before
+unwinding. Pending interrupt merging compares IDs and backing-map identity without invoking
+payload equality. Existing fiber publication owns observers; the no-loop exception reporter
+now isolates ordinary callback failures as the loop reporter already does. Curried fork type
+protocols separate callback compatibility from source-channel inference and add no runtime state.
+Runner wrappers reuse RootRunner. Scheduler additions are typed frame declarations. No callback
+family inventory or aggregate metric changed, and the prior dispatcher ownership remains intact.
+
+Reviewed policy totals (branches/cognitive): Cause 66/85, Context 46/49, Core 86/99,
+Fiber 258/348, Scheduler 0/0, Scope 31/37. Maxima remain unchanged except Scope above.
+Cause's extra equality branches normalize empty metadata by value and compare interrupt maps
+by identity. Reports: `/tmp/peffect-runtime-final-metrics`. Evidence includes the live Bun
+annotation/call-form oracles, exact type fixtures, observer regressions, and the runtime owner's
+formal and mutation logs under `peffect-runtime-review.gWGmRn`. These are added contracts,
+not a complexity improvement or a claim that payload-cache parity is complete.
+
+
+Scope data-last forms reuse run_in_owner/fork_in_owner and the existing scope lookup.
+The wrappers capture only scope/options; they do not allocate another owner or cleanup path.
+Application remains generic over source channels. Scope grows from 31/37 to 36/42
+branches/cognitive, with maxima unchanged at 7/6; the additional functions are overload
+implementations, callable protocols and closures. Evidence: the live 22-trace Scope oracle,
+exact positive/negative fixtures and four isolated mutants. This reviews the complete
+scope-to-owner family; no lifecycle state or callback-family policy changed.
+
+
+Observer follow-up removes the structural `_ObservedEffect` protocol and retains nominal
+Effect inputs. This removes three type-only methods. Ordinary reporting failures now stay
+out of `_fatal`; the existing publication loop still owns delivery, including reentrant
+registration. The handler-failure regression was red before and green after repair. No
+callback family changed. Fiber totals are refreshed from `/tmp/peffect-nominal-integration-metrics`;
+formal scope remains unchanged, with evidence in `/tmp/peffect-nominal.rPaR2o`.
+
+Scope dispatch follow-up selects fork_in by the second argument, because a structural
+ScopeService may also subclass Effect. The overload disambiguates the two necessary casts;
+no lifetime path changed. The failing-before regression now passes with all 24 Scope cases.
+One redundant missing-scope branch is removed; policy uses /tmp/peffect-scope-dispatch-metrics.
+
+Core nominal-source follow-up removes `_ErrorSource` and requires Effect in the five
+curried recovery/tap protocols. Runtime dispatch is unchanged. Branch, cognitive and
+per-function maxima are unchanged; only the function inventory changes. The 405 focused
+tests and negative fake-source probes cover this contract. Broad prebound callback E
+inference remains explicitly open in the ledger.
+
+Context binding migration: declaration validation is centralized in `_TagMeta` and
+`_TagBindingMeta`; registries preserve the declaration key instead of trusting mutable generic
+metadata. `_is_closed_annotation` validates the supported resolved, monomorphic annotation
+forms. This adds declaration-time complexity, not another runtime lookup path. Context moves
+from 46/49 branches/cognitive to 87/96, maximum cognitive 16 to 19; the new maximum is the
+recursive annotation validator. Layer retains 13/14 and 4/4 maxima while removing the old
+structural tag factory protocol. Existing callback-family limits are unchanged. Evidence:
+`tests/test_context_bindings.py`, the exact generic factory fixture, and the worker's key/MRO
+mutations in `/tmp/peffect-context-migration.u7wVKx`. Independent acceptance review is pending.

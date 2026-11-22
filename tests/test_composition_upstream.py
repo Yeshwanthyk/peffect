@@ -22,6 +22,7 @@ from peffect import (
     MissingService,
     Success,
     Tag,
+    TagBinding,
     catch_tag,
     fail,
     provide,
@@ -49,10 +50,19 @@ TAPPED = Other("tapped")
 class ATag(Tag[str], key="test/composition/A"): ...
 
 
+class ATagBinding(TagBinding[str, ATag]): ...
+
+
 class BTag(Tag[int], key="test/composition/B"): ...
 
 
+class BTagBinding(TagBinding[int, BTag]): ...
+
+
 class CTag(Tag[float], key="test/composition/C"): ...
+
+
+class CTagBinding(TagBinding[float, CTag]): ...
 
 
 # == upstream: Effect.test.ts ==================================================================
@@ -66,7 +76,7 @@ async def test_context_service():
         .use()
         .pipe(
             lambda e: e.tap(lambda a: sync(lambda: seen.append(a))),
-            provide(ATag.context("A")),
+            provide(ATagBinding.context("A")),
         )
     )
     assert_type(program, Effect[str, Never, Never])
@@ -222,10 +232,10 @@ async def test_tap_adds_the_requirements_of_the_tapped_effect():
     program = ATag().use().tap(lambda _: BTag().use())
     assert_type(program, Effect[str, Never, ATag | BTag])
     without_b = update_context(program, lambda c: {k: v for k, v in c.items() if k != BTag.key})
-    missing = await run_exit(provide(ATag.context("a") | BTag.context(2))(without_b))
+    missing = await run_exit(provide(ATagBinding.context("a") | BTagBinding.context(2))(without_b))
     assert isinstance(missing, Failure)
     assert any(isinstance(d, MissingService) for d in missing.cause.defects)
-    both = await run_exit(provide(ATag.context("a") | BTag.context(2))(program))
+    both = await run_exit(provide(ATagBinding.context("a") | BTagBinding.context(2))(program))
     assert isinstance(both, Success)
     assert both.value == "a"
 
@@ -264,18 +274,16 @@ async def test_tap_pipeable_widens_error_and_requirements():
 
     program = build(ATag().use().as_(1))
     assert_type(program, Effect[int, Boom | Other, ATag | BTag])
-    result = await run_exit(provide(ATag.context("a") | BTag.context(2))(program))
+    result = await run_exit(provide(ATagBinding.context("a") | BTagBinding.context(2))(program))
     assert isinstance(result, Failure)
     assert result.cause == Cause.fail(TAPPED)
 
 
-# == pinned limitation: catch_tag inside one multi-step pipe ===================================
+# == conservative filtered recovery typing ===================================================
 
 
-async def test_second_catch_tag_in_one_pipe_over_approximates_the_error():
-    """Pyright solves a pipe's steps together. After a first catch_tag leaves two or more errors,
-    a second catch_tag in the same pipe keeps its own tag in E: sound (wider than needed), never
-    narrower. Chained `.pipe(a).pipe(b)` or nested calls narrow exactly. Runtime is unaffected."""
+async def test_chained_catch_tag_retains_source_errors():
+    """Both spellings retain errors that can survive in a multi-reason cause."""
 
     def one_pipe(src: Effect[int, Boom | Other | KeyError, Never]):
         return src.pipe(
@@ -287,8 +295,8 @@ async def test_second_catch_tag_in_one_pipe_over_approximates_the_error():
             catch_tag(Other, lambda _: succeed(1))
         )
 
-    assert_type(one_pipe(fail(TAPPED)), Effect[int, KeyError | Other, Never])
-    assert_type(chained(fail(TAPPED)), Effect[int, KeyError, Never])
+    assert_type(one_pipe(fail(TAPPED)), Effect[int, Boom | Other | KeyError, Never])
+    assert_type(chained(fail(TAPPED)), Effect[int, Boom | Other | KeyError, Never])
     for build in (one_pipe, chained):
         result = await run_exit(build(fail(TAPPED)))
         assert isinstance(result, Success)
@@ -300,14 +308,14 @@ async def test_second_catch_tag_in_one_pipe_over_approximates_the_error():
 
 def test_layer_pipe_with_no_steps_returns_the_layer():
     """pipeArguments with no functions returns self."""
-    live = Layer.succeed(BTag, 2)
+    live = Layer.succeed(BTagBinding, 2)
     assert live.pipe() is live
 
 
 def test_layer_pipe_applies_steps_left_to_right_and_may_leave_the_layer_type():
     """Each step gets the previous result, of any type; nothing is built."""
     calls: list[str] = []
-    live = Layer.succeed(BTag, 2)
+    live = Layer.succeed(BTagBinding, 2)
 
     def step(name: str):
         def f[X](x: X) -> X:
@@ -325,9 +333,9 @@ def test_layer_pipe_applies_steps_left_to_right_and_may_leave_the_layer_type():
 async def test_layer_pipe_infers_provide_then_merge_in_one_call():
     """`ALive.pipe(Layer.provide(BLive), Layer.merge(CLive))`: the same type as the chained form,
     the requirement removed, and the built context serves both tags."""
-    a_live = Layer.effect(ATag, BTag().use().map(lambda n: f"a{n}"))
-    b_live = Layer.succeed(BTag, 2)
-    c_live = Layer.succeed(CTag, 0.5)
+    a_live = Layer.effect(ATagBinding, BTag().use().map(lambda n: f"a{n}"))
+    b_live = Layer.succeed(BTagBinding, 2)
+    c_live = Layer.succeed(CTagBinding, 0.5)
     one_call = a_live.pipe(Layer.provide(b_live), Layer.merge(c_live))
     chained = a_live.pipe(Layer.provide(b_live)).pipe(Layer.merge(c_live))
     assert_type(one_call, Layer[ATag | CTag, Never, Never])
@@ -339,31 +347,33 @@ async def test_layer_pipe_infers_provide_then_merge_in_one_call():
 
 
 async def test_second_layer_provide_in_one_pipe_over_approximates_the_requirement():
-    """As for catch_tag: after a first Layer.provide leaves two or more requirements, a second
+    """After a first Layer.provide leaves two or more requirements, a second
     provide in the same pipe keeps its own in RIn (wider than needed, never narrower). Chained
     pipes narrow exactly. The built layer is the same either way."""
 
     class DTag(Tag[bytes], key="test/composition/D"): ...
 
+    class DTagBinding(TagBinding[bytes, DTag]): ...
+
     def a_needs(b: int, c: float, d: bytes) -> str:
         return f"{b}{c}{d.decode()}"
 
     a_live = Layer.effect(
-        ATag,
+        ATagBinding,
         BTag()
         .use()
         .flat_map(
             lambda b: CTag().use().flat_map(lambda c: DTag().use().map(lambda d: a_needs(b, c, d)))
         ),
     )
-    b_live = Layer.succeed(BTag, 1)
-    c_live = Layer.succeed(CTag, 0.5)
+    b_live = Layer.succeed(BTagBinding, 1)
+    c_live = Layer.succeed(CTagBinding, 0.5)
     one_pipe = a_live.pipe(Layer.provide(b_live), Layer.provide(c_live))
     chained = a_live.pipe(Layer.provide(b_live)).pipe(Layer.provide(c_live))
     assert_type(one_pipe, Layer[ATag, Never, CTag | DTag])
     assert_type(chained, Layer[ATag, Never, DTag])
     # the over-wide type asks the caller for CTag too; the layer's own 0.5 still wins inside it
-    outer = DTag.context(b"x") | CTag.context(9.0)
+    outer = DTagBinding.context(b"x") | CTagBinding.context(9.0)
     for live in (one_pipe, chained):
         result = await run_exit(provide(outer)(provide_layer(live)(ATag().use())))
         assert isinstance(result, Success)

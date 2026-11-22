@@ -16,7 +16,7 @@ import time
 from collections.abc import Callable
 from typing import Never, Protocol, final
 
-from .context import Reference
+from .context import Reference, TagBinding
 from .core import Effect, async_, never, succeed, sync, yield_now
 from .duration import Duration, Input, from_input_unsafe, to_millis
 
@@ -110,6 +110,9 @@ class Clock(Reference[ClockService], key="effect/Clock"):  # internal/effect.ts:
     @classmethod
     def default(cls) -> ClockService:
         return _LiveClock()
+
+
+class ClockBinding(TagBinding[ClockService, Clock]): ...
 
 
 def clock_with[A, E, R](f: Callable[[ClockService], Effect[A, E, R]]) -> Effect[A, E, R]:

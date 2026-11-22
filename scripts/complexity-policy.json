@@ -2,54 +2,348 @@
   "schema": "peffect-complexity-policy-v1",
   "engine": "harrow 0.4.1",
   "files": {
-    "__init__.py": {"inventory": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945", "branches": 0, "cognitive": 0, "max_cyclomatic": 0, "max_cognitive": 0},
-    "cause.py": {"inventory": "904cc8c67e2d52ed051038c5830c715c47b6739c4755eda215c4b32525959c1d", "branches": 24, "cognitive": 36, "max_cyclomatic": 7, "max_cognitive": 12},
-    "clock.py": {"inventory": "77575240563c48f7650a4fc966aad327874b000320de9f927d7202a05f30b64e", "branches": 4, "cognitive": 4, "max_cyclomatic": 3, "max_cognitive": 2},
-    "console.py": {"inventory": "b4dacb2d3e2b095ec6d70ba39d0724bc6cc2e8bb4771446f14a228db1ce67a61", "branches": 0, "cognitive": 0, "max_cyclomatic": 1, "max_cognitive": 0},
-    "context.py": {"inventory": "716c42bf93cc994de741cacded408520524c85da7b290c6384cb402504fbb087", "branches": 31, "cognitive": 34, "max_cyclomatic": 15, "max_cognitive": 16},
-    "core.py": {"inventory": "065e21883f1903745a48f98e7ee2f42dc053cf437ff3651037b2f525871a9ec8", "branches": 50, "cognitive": 62, "max_cyclomatic": 8, "max_cognitive": 9},
-    "deferred.py": {"inventory": "008d040a985be2b9a89fe4f1709ab2b365a63f45ec2478daec34ffaa03f25655", "branches": 7, "cognitive": 8, "max_cyclomatic": 4, "max_cognitive": 4},
-    "duration.py": {"inventory": "810f53b501d6419f6df2f76e3f67ca4f4e1dfddb1d4e54fa87e87c826bd3cc24", "branches": 88, "cognitive": 99, "max_cyclomatic": 9, "max_cognitive": 10},
-    "fiber.py": {"inventory": "5c4e1457cc4855ce1e5cb92a3c2b6cea32a63fef5f34e76e6b6163207229c878", "branches": 170, "cognitive": 245, "max_cyclomatic": 14, "max_cognitive": 15},
-    "latch.py": {"inventory": "c112a3a556b42291e2805aa4f7a1133b15fa63dd6bf580e5f4fd54ca09393a50", "branches": 13, "cognitive": 15, "max_cyclomatic": 4, "max_cognitive": 4},
-    "layer.py": {"inventory": "b27ef327f375d4c543cc95587a5b9588fa728fb6a8bb15037fd85cfb558225a4", "branches": 13, "cognitive": 14, "max_cyclomatic": 4, "max_cognitive": 4},
-    "logger.py": {"inventory": "4e219fb1a4c36a55fd3968891475cd07d4d07a9983e3293ebb4ba2a5f54de36f", "branches": 6, "cognitive": 6, "max_cyclomatic": 4, "max_cognitive": 3},
-    "managed_runtime.py": {"inventory": "e9db906078268d529ed2d9e89dc977a66b9e63622a250497e885c76158d25865", "branches": 13, "cognitive": 17, "max_cyclomatic": 6, "max_cognitive": 9},
-    "option.py": {"inventory": "44d30f47ccf7795783a9ca6070cd0db1e91de6dcf760869baa5ca9736f6db406", "branches": 1, "cognitive": 1, "max_cyclomatic": 2, "max_cognitive": 1},
-    "pull.py": {"inventory": "5b1ee6ebdb1e487c20b1a5f199c8dedcf4194665dac5695168c8841dc744012c", "branches": 10, "cognitive": 16, "max_cyclomatic": 7, "max_cognitive": 12},
-    "queue.py": {"inventory": "bc6ab404a2f8299ff65f0d87447c8d405bf8294e116d0e0f7d687f67a549b8f3", "branches": 102, "cognitive": 122, "max_cyclomatic": 11, "max_cognitive": 15},
-    "ref.py": {"inventory": "d86f9623f8cd279d3e5b7cc92caf3770aca2c82f2ffee760b9fc39d2691b65bd", "branches": 4, "cognitive": 4, "max_cyclomatic": 2, "max_cognitive": 1},
-    "resources.py": {"inventory": "c24b743657dcd09c58c82cd3cdb9ca8c5e2fc8088065abbb14cbe1b88b4f9148", "branches": 0, "cognitive": 0, "max_cyclomatic": 1, "max_cognitive": 0},
-    "scheduler.py": {"inventory": "46bfd6011db9eb4f9820d5ef2d4ee4c786007405a5b51a6f367b619114d38305", "branches": 0, "cognitive": 0, "max_cyclomatic": 1, "max_cognitive": 0},
-    "scope.py": {"inventory": "1bada39b5eeb2aaa075a7cf4c1597a98caec2f09fa569f59fc27f2489eb21fcb", "branches": 27, "cognitive": 31, "max_cyclomatic": 7, "max_cognitive": 5},
-    "semaphore.py": {"inventory": "e42a0fbc02e1494eadcf0dc50dc933d66b21458377c94aaea1ff63f10d0935d8", "branches": 15, "cognitive": 20, "max_cyclomatic": 5, "max_cognitive": 7},
-    "synchronized_ref.py": {"inventory": "80f41c552d960a6eb5e24edec14919709817e461343456273142bc6bb0ab097b", "branches": 4, "cognitive": 4, "max_cyclomatic": 2, "max_cognitive": 1},
-    "testing/__init__.py": {"inventory": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945", "branches": 0, "cognitive": 0, "max_cyclomatic": 0, "max_cognitive": 0},
-    "testing/_clock.py": {"inventory": "3ec72b7727c8f63991303189b195ce0d961b97cf614bbd2d35c460a88f4843c0", "branches": 23, "cognitive": 28, "max_cyclomatic": 6, "max_cognitive": 8},
-    "testing/_console.py": {"inventory": "a0e5443783ab323f13ed2fbb204b1677d8f443cde0a3690bedd3fc937c2d6116", "branches": 4, "cognitive": 7, "max_cyclomatic": 4, "max_cognitive": 6},
-    "timeout.py": {"inventory": "9fe7256c9d15eef942892af0f718c67d5d93e577bdc3c7efb6df826151e374df", "branches": 1, "cognitive": 1, "max_cyclomatic": 2, "max_cognitive": 1}
+    "__init__.py": {
+      "inventory": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "branches": 0,
+      "cognitive": 0,
+      "max_cyclomatic": 0,
+      "max_cognitive": 0
+    },
+    "cache.py": {
+      "inventory": "8f082d26658e85ec2a1a2165accd032343b85d4b4beee976f2db226d11377317",
+      "branches": 40,
+      "cognitive": 41,
+      "max_cyclomatic": 7,
+      "max_cognitive": 5
+    },
+    "cause.py": {
+      "inventory": "c4e4db1cc91dc382fe35762df68c7a932f9a6ccf084cf5c229c17af410117af9",
+      "branches": 66,
+      "cognitive": 85,
+      "max_cyclomatic": 7,
+      "max_cognitive": 12
+    },
+    "clock.py": {
+      "inventory": "77575240563c48f7650a4fc966aad327874b000320de9f927d7202a05f30b64e",
+      "branches": 4,
+      "cognitive": 4,
+      "max_cyclomatic": 3,
+      "max_cognitive": 2
+    },
+    "console.py": {
+      "inventory": "b4dacb2d3e2b095ec6d70ba39d0724bc6cc2e8bb4771446f14a228db1ce67a61",
+      "branches": 0,
+      "cognitive": 0,
+      "max_cyclomatic": 1,
+      "max_cognitive": 0
+    },
+    "context.py": {
+      "inventory": "815137ca33ffb73c8ee6a8b6db73a20d79df879f812d0674873435bf860ea00a",
+      "branches": 87,
+      "cognitive": 96,
+      "max_cyclomatic": 15,
+      "max_cognitive": 19
+    },
+    "core.py": {
+      "inventory": "a7caa016276378d67fe1189f4194b007a0242e1b74cb360df5872502a34eb46e",
+      "branches": 86,
+      "cognitive": 99,
+      "max_cyclomatic": 8,
+      "max_cognitive": 9
+    },
+    "deferred.py": {
+      "inventory": "008d040a985be2b9a89fe4f1709ab2b365a63f45ec2478daec34ffaa03f25655",
+      "branches": 7,
+      "cognitive": 8,
+      "max_cyclomatic": 4,
+      "max_cognitive": 4
+    },
+    "duration.py": {
+      "inventory": "4846a0b9a131e1c768cbc2af8328860124b1a6b701d97474a8fb3b5845f61261",
+      "branches": 225,
+      "cognitive": 245,
+      "max_cyclomatic": 9,
+      "max_cognitive": 9
+    },
+    "exit.py": {
+      "inventory": "720aca2de8b0e5adecf162282a49b4383c8c58105bce80e1630343f20853160b",
+      "branches": 29,
+      "cognitive": 38,
+      "max_cyclomatic": 5,
+      "max_cognitive": 7
+    },
+    "fiber.py": {
+      "inventory": "f7de0c3e299a21b05ba3aaf971e5b81a12e367567c5d5e964390ed4231a271bb",
+      "branches": 259,
+      "cognitive": 350,
+      "max_cyclomatic": 14,
+      "max_cognitive": 18
+    },
+    "latch.py": {
+      "inventory": "c112a3a556b42291e2805aa4f7a1133b15fa63dd6bf580e5f4fd54ca09393a50",
+      "branches": 13,
+      "cognitive": 15,
+      "max_cyclomatic": 4,
+      "max_cognitive": 4
+    },
+    "layer.py": {
+      "inventory": "2a8e72e82a8d31a6f394a42512ec7a34b00a41ac618f2704c39191aca2232352",
+      "branches": 13,
+      "cognitive": 14,
+      "max_cyclomatic": 4,
+      "max_cognitive": 4
+    },
+    "logger.py": {
+      "inventory": "4e219fb1a4c36a55fd3968891475cd07d4d07a9983e3293ebb4ba2a5f54de36f",
+      "branches": 6,
+      "cognitive": 6,
+      "max_cyclomatic": 4,
+      "max_cognitive": 3
+    },
+    "managed_runtime.py": {
+      "inventory": "efe0e7de77c12df5c6c28542de3eadc87839137428ab3adcba276709b1802657",
+      "branches": 17,
+      "cognitive": 21,
+      "max_cyclomatic": 6,
+      "max_cognitive": 9
+    },
+    "option.py": {
+      "inventory": "9bedc147082d0dfc3d33ffd701e686453a2d6ed4f19ee1e9b37edcddaf51e0b3",
+      "branches": 53,
+      "cognitive": 57,
+      "max_cyclomatic": 3,
+      "max_cognitive": 3
+    },
+    "pull.py": {
+      "inventory": "5b1ee6ebdb1e487c20b1a5f199c8dedcf4194665dac5695168c8841dc744012c",
+      "branches": 10,
+      "cognitive": 16,
+      "max_cyclomatic": 7,
+      "max_cognitive": 12
+    },
+    "queue.py": {
+      "inventory": "af2c5bb3b6687e46eb0d7c7d038ce2eae8a7ed70993191fcc3ca4e75c7911c13",
+      "branches": 102,
+      "cognitive": 122,
+      "max_cyclomatic": 11,
+      "max_cognitive": 15
+    },
+    "ref.py": {
+      "inventory": "d86f9623f8cd279d3e5b7cc92caf3770aca2c82f2ffee760b9fc39d2691b65bd",
+      "branches": 4,
+      "cognitive": 4,
+      "max_cyclomatic": 2,
+      "max_cognitive": 1
+    },
+    "resources.py": {
+      "inventory": "c24b743657dcd09c58c82cd3cdb9ca8c5e2fc8088065abbb14cbe1b88b4f9148",
+      "branches": 0,
+      "cognitive": 0,
+      "max_cyclomatic": 1,
+      "max_cognitive": 0
+    },
+    "result.py": {
+      "inventory": "c0a9bc0f378fd85677db785e06e045d4ed5b134a591b9acdf624d66951abb1e1",
+      "branches": 5,
+      "cognitive": 5,
+      "max_cyclomatic": 2,
+      "max_cognitive": 1
+    },
+    "retry.py": {
+      "inventory": "282b31139125668cf36142bdde39c3eaaf463ce5b0464a5d42a0fafbd3991a24",
+      "branches": 25,
+      "cognitive": 27,
+      "max_cyclomatic": 7,
+      "max_cognitive": 7
+    },
+    "schedule.py": {
+      "inventory": "f11c2916bc91d013f58574eef1f12d677a4f300638b8b864e6491447b49d0179",
+      "branches": 9,
+      "cognitive": 9,
+      "max_cyclomatic": 4,
+      "max_cognitive": 3
+    },
+    "scheduler.py": {
+      "inventory": "11e07bab07e9b970e67a623cc979c8ee3def13695d16a83a5f5baa0a4a560b59",
+      "branches": 0,
+      "cognitive": 0,
+      "max_cyclomatic": 1,
+      "max_cognitive": 0
+    },
+    "scope.py": {
+      "inventory": "1c616f67a7a28e99328f612d879101d0336fdde03bf10cb5d8c2022bae8afa10",
+      "branches": 35,
+      "cognitive": 41,
+      "max_cyclomatic": 7,
+      "max_cognitive": 6
+    },
+    "semaphore.py": {
+      "inventory": "e42a0fbc02e1494eadcf0dc50dc933d66b21458377c94aaea1ff63f10d0935d8",
+      "branches": 15,
+      "cognitive": 20,
+      "max_cyclomatic": 5,
+      "max_cognitive": 7
+    },
+    "synchronized_ref.py": {
+      "inventory": "80f41c552d960a6eb5e24edec14919709817e461343456273142bc6bb0ab097b",
+      "branches": 4,
+      "cognitive": 4,
+      "max_cyclomatic": 2,
+      "max_cognitive": 1
+    },
+    "testing/__init__.py": {
+      "inventory": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "branches": 0,
+      "cognitive": 0,
+      "max_cyclomatic": 0,
+      "max_cognitive": 0
+    },
+    "testing/_clock.py": {
+      "inventory": "3ec72b7727c8f63991303189b195ce0d961b97cf614bbd2d35c460a88f4843c0",
+      "branches": 23,
+      "cognitive": 28,
+      "max_cyclomatic": 6,
+      "max_cognitive": 8
+    },
+    "testing/_console.py": {
+      "inventory": "a0e5443783ab323f13ed2fbb204b1677d8f443cde0a3690bedd3fc937c2d6116",
+      "branches": 4,
+      "cognitive": 7,
+      "max_cyclomatic": 4,
+      "max_cognitive": 6
+    },
+    "timeout.py": {
+      "inventory": "9fe7256c9d15eef942892af0f718c67d5d93e577bdc3c7efb6df826151e374df",
+      "branches": 1,
+      "cognitive": 1,
+      "max_cyclomatic": 2,
+      "max_cognitive": 1
+    }
   },
   "families": {
-    "src/peffect/deferred.py:Deferred.await_": [3, 2, 4, 1],
-    "src/peffect/fiber.py:await_all": [5, 2, 9, 1],
-    "src/peffect/fiber.py:_await_all": [4, 2, 3, 1],
-    "src/peffect/fiber.py:_run_window": [12, 2, 52, 5],
-    "src/peffect/fiber.py:race_all": [3, 2, 15, 2],
-    "src/peffect/fiber.py:race_all_first": [3, 2, 8, 1],
-    "src/peffect/layer.py:_Entry.__init__": [3, 2, 1, 1],
-    "src/peffect/layer.py:MemoMap.get_or_else_memoize": [5, 3, 3, 1],
-    "src/peffect/managed_runtime.py:ManagedRuntime._request_context": [4, 2, 1, 1],
-    "src/peffect/semaphore.py:Semaphore._take_permits": [7, 2, 5, 2],
-    "src/peffect/semaphore.py:Semaphore.with_permits_if_available": [4, 3, 1, 1],
-    "src/peffect/testing/_clock.py:_TestClock.warning_done": [4, 3, 1, 1],
-    "src/peffect/testing/_clock.py:_TestClock._wake": [7, 3, 2, 1]
+    "src/peffect/deferred.py:Deferred.await_": [
+      3,
+      2,
+      4,
+      1
+    ],
+    "src/peffect/fiber.py:join_all": [
+      5,
+      3,
+      14,
+      3
+    ],
+    "src/peffect/fiber.py:await_all": [
+      5,
+      2,
+      9,
+      1
+    ],
+    "src/peffect/fiber.py:_await_all": [
+      4,
+      2,
+      3,
+      1
+    ],
+    "src/peffect/fiber.py:_run_window": [
+      9,
+      2,
+      32,
+      6
+    ],
+    "src/peffect/fiber.py:race_all": [
+      3,
+      2,
+      15,
+      2
+    ],
+    "src/peffect/fiber.py:race_all_first": [
+      3,
+      2,
+      8,
+      1
+    ],
+    "src/peffect/layer.py:_Entry.__init__": [
+      3,
+      2,
+      1,
+      1
+    ],
+    "src/peffect/layer.py:MemoMap.get_or_else_memoize": [
+      5,
+      3,
+      3,
+      1
+    ],
+    "src/peffect/managed_runtime.py:ManagedRuntime._request_context": [
+      4,
+      2,
+      1,
+      1
+    ],
+    "src/peffect/retry.py:repeat_or_else": [
+      5,
+      3,
+      3,
+      1
+    ],
+    "src/peffect/semaphore.py:Semaphore._take_permits": [
+      7,
+      2,
+      5,
+      2
+    ],
+    "src/peffect/semaphore.py:Semaphore.with_permits_if_available": [
+      4,
+      3,
+      1,
+      1
+    ],
+    "src/peffect/testing/_clock.py:_TestClock.warning_done": [
+      4,
+      3,
+      1,
+      1
+    ],
+    "src/peffect/testing/_clock.py:_TestClock._wake": [
+      7,
+      3,
+      2,
+      1
+    ]
   },
   "hotspots": {
-    "context.py:_equal_values": [15, 16],
-    "duration.py:from_input_unsafe": [9, 10],
-    "fiber.py:Fiber.evaluate": [15, 15],
-    "fiber.py:_run_window": [3, 2],
-    "queue.py:Queue.offer_unsafe": [10, 10],
-    "queue.py:Queue.offer_all_unsafe": [11, 15]
+    "fiber.py:_SyncBatch.take": [
+      9,
+      18
+    ],
+    "fiber.py:Fiber.bind_current_loop": [
+      12,
+      16
+    ],
+    "context.py:_equal_values": [
+      15,
+      16
+    ],
+    "duration.py:from_input_unsafe": [
+      9,
+      9
+    ],
+    "fiber.py:Fiber.evaluate": [
+      15,
+      15
+    ],
+    "fiber.py:_run_window": [
+      3,
+      2
+    ],
+    "queue.py:Queue.offer_unsafe": [
+      10,
+      10
+    ],
+    "queue.py:Queue.offer_all_unsafe": [
+      11,
+      15
+    ]
   }
 }

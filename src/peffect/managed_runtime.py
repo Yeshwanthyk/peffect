@@ -19,9 +19,9 @@ State, all owned by the runtime:
 - ``_disposed``: set by the one disposer that claims disposal; every other disposer awaits it.
 
 Adaptations: Promise runners are async methods over ``await_exit`` (runPromiseExitWith,
-internal/effect.ts:5854-5866); there is no sync or callback runner and no AbortSignal, so
-``run_sync*``, ``run_callback`` and ``signal`` are not ported. ``die`` takes an exception, so the
-disposal defect is ``RuntimeError("ManagedRuntime disposed")`` where upstream dies with the bare
+internal/effect.ts:5854-5866). Python task cancellation takes the place of AbortSignal in
+the async runners. The existing Python disposal defect remains
+``RuntimeError("ManagedRuntime disposed")`` where upstream dies with the bare
 string (:418). ``Symbol.asyncDispose`` is ``async with``.
 """
 
@@ -46,7 +46,9 @@ from .core import (
 from .deferred import Deferred
 from .fiber import (
     DEFAULT_SCHEDULER,
+    CancelRun,
     Fiber,
+    RootRunner,
     SchedulerService,
     await_exit,
     run,
@@ -62,22 +64,6 @@ _DISPOSED = "ManagedRuntime disposed"
 
 type _Hook = Callable[[Fiber[Any, Any]], object]  # RunOptions.onFiberStart
 type _Restore = Callable[[Effect[None, Never, Never]], Effect[None, Never, Never]]
-
-
-class _DisposingRuntimes(  # :250-262, not exported upstream either
-    Reference[frozenset["ManagedRuntime[Any, Any]"]],
-    key="effect/ManagedRuntime/DisposingRuntimes",
-):
-    """The runtimes whose disposal the current fiber is running. A disposal adds its runtime to
-    the set it inherits, so a finalizer that disposes another runtime still belongs to the outer
-    disposals. Not provided to the layer build: a layer shared through a MemoMap keeps the build
-    context of the runtime that built it, which may not be the one disposing it."""
-
-    __slots__ = ()
-
-    @classmethod
-    def default(cls) -> frozenset[ManagedRuntime[Any, Any]]:
-        return frozenset()
 
 
 @final
@@ -182,12 +168,12 @@ class ManagedRuntime[R, ER]:
 
             scheduler: SchedulerService = fiber.context.get(Scheduler.key, DEFAULT_SCHEDULER)
             built = Layer.build_with_memo_map(self._layer, self.memo_map, self._layer_scope)
-            build = self._build_fiber = run_fork(
+            build = self._build_fiber = RootRunner({})(
                 built.flat_map(lambda context: sync(lambda: cache(context))),
                 scheduler=scheduler,  # fiber.cache.scheduler, :372
                 on_fiber_start=self._on_build_start,
             )
-        return build.await_().flat_map(_flatten)
+        return RootRunner.await_loop_dependency(fiber, build).flat_map(_flatten)
 
     # -- disposeEffect (:401-424) -----------------------------------------------------------------
 
@@ -267,6 +253,40 @@ class ManagedRuntime[R, ER]:
         )
         return await await_exit(fiber)
 
+    def run_callback[A, E](
+        self,
+        effect: Effect[A, E, R],
+        *,
+        on_exit: Callable[[Exit[A, E | ER]], None] | None = None,
+        scheduler: SchedulerService | None = None,
+        uninterruptible: bool = False,
+        on_fiber_start: _Hook | None = None,
+    ) -> CancelRun:
+        """runCallback, :430-438: observe the request fiber and return its interrupter."""
+        cached = self._cached_context
+        runner = RootRunner({} if cached is None else cached.services)
+        return runner.callback(
+            self._provided(effect) if cached is None else effect,
+            on_exit=on_exit,
+            scheduler=scheduler,
+            uninterruptible=uninterruptible,
+            on_fiber_start=self._merge(on_fiber_start),
+        )
+
+    def run_sync_exit[A, E](self, effect: Effect[A, E, R]) -> Exit[A, E | ER]:
+        """runSyncExit, :440-443: execute against the cached context or through the build."""
+        cached = self._cached_context
+        if cached is None:
+            return RootRunner({}).sync_exit(self._provided(effect))
+        return RootRunner(cached.services).sync_exit(effect)
+
+    def run_sync[A, E](self, effect: Effect[A, E, R]) -> A:
+        """Return the successful value or raise the squashed cause."""
+        exit_ = self.run_sync_exit(effect)
+        if isinstance(exit_, Success):
+            return exit_.value
+        raise exit_.cause.squash()
+
     async def run[A, E](
         self,
         effect: Effect[A, E, R],
@@ -319,6 +339,22 @@ def _flatten[A, E](exit_: Exit[A, E]) -> Effect[A, E, Never]:
 
 def is_managed_runtime(value: object) -> bool:
     return isinstance(value, ManagedRuntime)
+
+
+class _DisposingRuntimes(  # :250-262, not exported upstream either
+    Reference[frozenset[ManagedRuntime[Any, Any]]],
+    key="effect/ManagedRuntime/DisposingRuntimes",
+):
+    """The runtimes whose disposal the current fiber is running. A disposal adds its runtime to
+    the set it inherits, so a finalizer that disposes another runtime still belongs to the outer
+    disposals. Not provided to the layer build: a layer shared through a MemoMap keeps the build
+    context of the runtime that built it, which may not be the one disposing it."""
+
+    __slots__ = ()
+
+    @classmethod
+    def default(cls) -> frozenset[ManagedRuntime[Any, Any]]:
+        return frozenset()
 
 
 __all__ = ["ManagedRuntime", "is_managed_runtime"]

@@ -25,7 +25,7 @@ from collections.abc import Callable, Generator
 from dataclasses import dataclass, field
 from typing import Any, ClassVar, Literal, Never, Protocol, final
 
-from ..clock import Clock, ClockService, sleep
+from ..clock import Clock, ClockBinding, ClockService, sleep
 from ..console import Console, ConsoleService
 from ..core import (
     Effect,
@@ -44,7 +44,7 @@ from ..latch import Latch
 from ..layer import Layer
 from ..logger import log_warning
 from ..resources import acquire_use_release, add_finalizer
-from ..scheduler import Scheduler
+from ..scheduler import Scheduler, SchedulerBinding
 from ..scope import Scope
 from ..semaphore import Semaphore
 from ..timeout import timeout_or_else
@@ -421,7 +421,7 @@ class _TestClockModule:
         """Clock = a new TestClock, Scheduler = its tracking scheduler, per build."""
         return Layer.effect_context(
             _make_with_scheduler(warning_delay).map(
-                lambda pair: Clock.context(pair[0]) | Scheduler.context(pair[1])
+                lambda pair: ClockBinding.context(pair[0]) | SchedulerBinding.context(pair[1])
             )
         )
 

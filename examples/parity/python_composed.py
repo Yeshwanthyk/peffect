@@ -9,9 +9,9 @@ from peffect import (
     Effect,
     Layer,
     Tag,
+    TagBinding,
     acquire_release,
     acquire_use_release,
-    catch_tag,
     fail,
     gen,
     succeed,
@@ -67,13 +67,25 @@ class CheckoutService:
 class Inventory(Tag[InventoryService], key="parity/Inventory"): ...
 
 
+class InventoryBinding(TagBinding[InventoryService, Inventory]): ...
+
+
 class Payments(Tag[PaymentsService], key="parity/Payments"): ...
+
+
+class PaymentsBinding(TagBinding[PaymentsService, Payments]): ...
 
 
 class Risk(Tag[RiskService], key="parity/Risk"): ...
 
 
+class RiskBinding(TagBinding[RiskService, Risk]): ...
+
+
 class Checkout(Tag[CheckoutService], key="parity/Checkout"): ...
+
+
+class CheckoutBinding(TagBinding[CheckoutService, Checkout]): ...
 
 
 def reserve(order: Order) -> Effect[str, OutOfStock, Never]:
@@ -87,7 +99,7 @@ def reserve(order: Order) -> Effect[str, OutOfStock, Never]:
 
 
 InventoryLive = Layer.effect(
-    Inventory,
+    InventoryBinding,
     acquire_release(
         record("inventory.acquire").as_(InventoryService(reserve)),
         lambda _, ex: record(f"inventory.release:{exit_kind(ex)}"),
@@ -106,7 +118,7 @@ def charge(order: Order) -> Effect[str, PaymentDeclined, Never]:
 
 
 PaymentsLive = Layer.effect(
-    Payments,
+    PaymentsBinding,
     acquire_release(
         record("payments.acquire").as_(PaymentsService(charge)),
         lambda _, ex: record(f"payments.release:{exit_kind(ex)}"),
@@ -143,7 +155,7 @@ def make_checkout():
     return CheckoutService(place)
 
 
-CheckoutLive = Layer.effect(Checkout, make_checkout())
+CheckoutLive = Layer.effect(CheckoutBinding, make_checkout())
 
 
 @gen
@@ -155,7 +167,7 @@ def make_risk():
     )
 
 
-RiskLive = Layer.effect(Risk, make_risk()).pipe(Layer.provide(UsersLive))
+RiskLive = Layer.effect(RiskBinding, make_risk()).pipe(Layer.provide(UsersLive))
 
 
 def make_checkout_app(payments: Layer[Payments] = PaymentsLive) -> Layer[Checkout]:
@@ -170,8 +182,10 @@ def place_order(order: Order) -> Effect[Receipt, CheckoutError, Checkout]:
 
 
 def place_or_pending(order: Order) -> Effect[Receipt, UserNotFound | OutOfStock, Checkout]:
-    def recover(error: PaymentDeclined) -> Effect[Receipt, Never, Never]:
+    def recover(error: CheckoutError) -> Effect[Receipt, UserNotFound | OutOfStock, Never]:
+        if not isinstance(error, PaymentDeclined):
+            return fail(error)
         pending: Receipt = {"user": "pending", "payment": "manual-review", "status": "pending"}
         return record(f"payment.recovered:{error.user_id}").as_(pending)
 
-    return place_order(order).pipe(catch_tag(PaymentDeclined, recover))
+    return place_order(order).catch_all(recover)

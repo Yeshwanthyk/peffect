@@ -9,7 +9,7 @@ from examples.parity.python_batch import (
     make_ledger,
     settle,
 )
-from examples.parity.python_composed import Order, Payments, PaymentsLive, PaymentsService
+from examples.parity.python_composed import Order, PaymentsBinding, PaymentsLive, PaymentsService
 from peffect import Deferred, Effect, Layer, fork, gen, never, provide_layer
 
 
@@ -22,7 +22,7 @@ def cancel_settlement():
             return record("charge.hanging:2").tap(hanging.succeed(None)).flat_map(lambda _: never)
         return record(f"charge.ok:{order.user_id}").as_(f"charged:{order.user_id}")
 
-    payments = Layer.succeed(Payments, PaymentsService(charge))
+    payments = Layer.succeed(PaymentsBinding, PaymentsService(charge))
     fiber = yield from fork(provide_layer(make_batch_app(payments))(settle([Order(1), Order(2)])))
     yield from hanging.await_()
     yield from record("settle.cancel.requested")

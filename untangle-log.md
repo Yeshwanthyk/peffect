@@ -395,3 +395,132 @@ at commit ee3433082c61bc2159a65edf1a5b0d26146584a6 through historical links.
 The ROI synthesis and visualizations, runtime-hardening checkpoint, and protected
 core-patterns draft remain. Updated DESIGN wake-depth wording and labeled stale ROI
 packaging/Queue status. Vendor remains the pinned parity reference.
+
+## Option iteration and lifting integration — 2026-11-17
+
+Reviewed the whole S2a operation family before updating option.py's complexity policy:
+the iterator and local accumulator belong to each call; no shared mutable state or
+captured writers were introduced. The caller's iterator is pulled synchronously, with
+early-return closing and callback-error closing kept separate so exception precedence
+is explicit. _present_values is shared by all and product_many; _fold_step owns only
+fold-callback error cleanup; _close_after_error suppresses Exception but preserves
+BaseException. A context-manager alternative would close after normal exhaustion and
+next() failures too, changing the upstream contract. Mapping traversal remains separate
+from iterable traversal. Callback reentry creates independent local state.
+
+Measured Option totals are 48 branch contributions / 52 cognitive, individual maxima
+3 / 3, inventory 569723726bfc5678fc2f28f8787f7cebdb6c558473c03715a6dab90ae4bd2add.
+The increase adds iteration and lifting APIs; it is not a claimed simplification.
+Sol's independent review found unsound to_refinement narrowing. Its result now stays bool,
+following exists, because the generic subtype constraint cannot be expressed here.
+The negative type fixture pins that a transforming callback cannot change its input's type.
+Ledger rows remain partial, including call-form, representation and refinement differences.
+Kernel work is independently incomplete after the implementation provider's rate limit.
+
+## Inline continuation integration — 2026-11-17
+
+Reviewed PureCont and Fiber.succeed_with/continue_with together. Fiber remains the sole
+owner of the operation count, deferred interrupt and continuation stack. PureCont owns only
+its immutable effect and callback. continue_with consumes deferred interruption only when
+interruptible, pops through existing restore behavior and delegates terminal publication
+to _done. succeed_with owns the counted cutoff; Sync's direct getCont counterpart bypasses
+that count as the vendor does. Callbacks can reenter the runtime, so existing drive and
+publication guards remain authoritative. No observer or child-lifecycle owner changed.
+
+A universal OnSuccess optimization would erase upstream effectful callback boundaries;
+a separate Match frame would duplicate dispatch. The explicit pure continuation class
+instead distinguishes the routes that permit inline success. Its one extra branch handles
+Success versus Failure. Core measured totals 53/65, maxima unchanged8/9;
+Fiber totals175/250, maxima unchanged14/15. Added decisions are cutoff, masked deferred
+interrupt and terminal/continuation selection. No callback-family ceilings changed.
+This accepts the measured implementation burden, not a complexity reduction or a performance
+claim. Independent review and performance comparison remain separate acceptance gates.
+
+Independent kernel review found map_both's success callback still returned Success through
+an extra loop boundary. The existing window oracle gained two scenarios; both failed before
+the correction (/tmp/peffect-map-both-red.log). map_both now uses the existing _match_exit
+with a Sync success arm, matching the pinned vendor. All 221 transform tests pass afterward
+(/tmp/peffect-map-both-green.log). This adds one captured, read-only lambda to the function
+inventory; branch/cognitive totals and all ceilings remain unchanged. No interpreter protocol
+or modeled field changed in this correction. The earlier formal proof remains applicable.
+
+
+## Result and Option integration — 2026-11-17
+
+Reviewed the complete new value/conversion family before adding complexity policy entries.
+Result owns two immutable tagged payloads; Option owns absence. Neither owns fiber state or
+callbacks retained beyond a synchronous call. The module-object imports defer cross-module
+attribute reads until calls, keeping both import orders usable without a third shared module.
+The five new Option operations add five branches/cognitive points with maxima unchanged at
+3/3; Result adds five branches/cognitive points with maxima 2/1. There are no new callback
+families. These increases implement new contracts, not refactoring improvements. Shared
+immutability prevents duplicating assignment/deletion policy; getters keep distinct payload
+channels. New negative fixtures pin opaque-input guard narrowing and reversed Result channels.
+Python equality/hash, None representation, inspection/gen and call-form gaps remain open.
+
+
+## Duration unit/conversion family — 2026-11-17
+
+Reviewed all 16 new operations together with existing numeric helpers. `_to_unit` owns the
+four-case dispatch while its short, non-retained callbacks preserve the exact float arithmetic
+order for each unit (multiplication for micros, division otherwise). Constructors reuse existing
+normalization; safe wrappers reuse Option exception semantics. Explicit builtins.abs protects
+four existing numeric paths from the new public name. No fiber ownership or lifecycle changes.
+Measured Duration increases from 88/99 branches/cognitive to 112/127 for the new contracts;
+maxima remain 9/10 with no new callback families. Policy accepts the added functionality, not a
+claimed complexity reduction. Positive fixtures preserve exact int/float results; negative cases
+use unrelated types rather than rejecting Python's valid int-to-float widening.
+
+
+## Duration arithmetic family — 2026-11-17
+
+Reviewed divide/divide_unsafe/times and their helpers as one pure numeric operation family.
+The two divide APIs intentionally differ for zero/non-finite/fractional divisors. `_js_divide`
+contains the Python-zero-division adaptation; `_infinity_by_sign` shares the exact infinity
+rules; `_times_nanos` owns exact fractional multiplication. Existing `_trunc_divmod` now handles
+negative divisors without changing its positive-divisor callers. No callback/state ownership
+was added. Duration grows to 142 branches/159 cognitive for these new contracts; maxima stay
+9/10 and no callback family is added. This records functionality growth, not an improvement
+claim. Exact rational multiplication uses float.as_integer_ratio rather than repeated doubling.
+Shared constants differ from vendor allocation identity; that remains an explicit parity gap.
+
+
+### Duration expanded-input integration
+
+Reviewed the decoder as one family: pair validation/normalization and object field extraction,
+ordered millis accumulation, exact nanos reconstruction and nullish handling have distinct
+contracts mirrored by the vendor. Reuse the existing Nanos carrier and shared decoder for all
+consumers. The added branches encode input cases and numeric boundaries; no hotspot ceiling
+was raised. Duration totals are 187 branches / 207 cognitive; maxima are 9/9, down from 9/10.
+Independent Sol review found no actionable issue. All 14 integrated verifier steps passed
+(/var/folders/rf/y4ygjrb13bd2nzm69xrc22h40000gn/T/peffect-verify/20261117T192350Z-41808).
+
+
+### Duration ordering integration
+
+Promote the existing pair matcher rather than duplicate dispatch. Migrate all comparison and
+arithmetic infinity callbacks to original Duration arguments. The nine public operations add
+five branches/cognitive points (192/212 totals), with maxima unchanged at 9/9. Tie selection
+requires identity assertions, not merely equal values. Two removed-identity-shortcut mutants
+are output-equivalent for valid Durations, so no artificial mutation-killing test was added.
+Worker reported accidental broad `ruff format examples`; HTTP example is untracked and an
+exact immediate pre-format copy is unavailable. Keep current content, inspect it and run its
+real demo/tests; do not restore an older copy that could discard later fixes.
+
+
+### Duration parts and ISO integration
+
+Reviewed the helper family: parts owns lossy Number conversion, ISO owns exact nanosecond
+arithmetic, and decimal chunking is the inverse peer of existing chunked parsing. Human format
+reuses parts without passing exact ISO output through floats. Grammar, fractional placement
+and representation selection are separate operations. Totals grow to217/237 with maxima9/9;
+no hotspot ceiling rises. Inner-anchor and integer-sign mutants are equivalent under fullmatch
+and float multiplication, respectively; do not add assertions against equivalent code shapes.
+
+
+### Duration string and JSON integration
+
+Two case dispatches use existing numeric renderers and preserve original representation in
+JSON. TypedDict tags narrow payload fields without casts or global encoder hooks. Source totals
+225/245 keep maxima9/9. Equality/hash auditing does not demand collision-free hashes or equal
+numeric hashes across runtimes. Independent review and integrated verifier pending.

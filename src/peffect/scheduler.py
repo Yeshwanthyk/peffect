@@ -10,7 +10,8 @@ key on every context change. Effect v4: Scheduler.ts, internal/effect.ts:567-570
 
 from __future__ import annotations
 
-from .context import Reference
+from .context import Reference, Tag, TagBinding
+from .core import StackFrame
 from .fiber import (
     DEFAULT_SCHEDULER,
     MixedScheduler,
@@ -26,6 +27,9 @@ class Scheduler(Reference[SchedulerService], key="effect/Scheduler"):
     @classmethod
     def default(cls) -> SchedulerService:
         return DEFAULT_SCHEDULER
+
+
+class SchedulerBinding(TagBinding[SchedulerService, Scheduler]): ...
 
 
 class MaxOpsBeforeYield(Reference[int], key="effect/Scheduler/MaxOpsBeforeYield"):
@@ -44,12 +48,32 @@ class PreventSchedulerYield(Reference[bool], key="effect/Scheduler/PreventSchedu
         return False
 
 
+class CurrentStackFrame(Reference[StackFrame | None], key="effect/References/CurrentStackFrame"):
+    """The fiber's current stack-frame chain (References.ts:324)."""
+
+    @classmethod
+    def default(cls) -> StackFrame | None:
+        return None
+
+
+class StackTrace(Tag[StackFrame], key="effect/Cause/StackTrace"):
+    """Where a failure occurred or the target received an interrupt (Cause.ts:1890)."""
+
+
+class InterruptorStackTrace(Tag[StackFrame], key="effect/Cause/InterruptorStackTrace"):
+    """The frame of the fiber that sent the interrupt (Cause.ts:1913)."""
+
+
 __all__ = [
+    "CurrentStackFrame",
+    "InterruptorStackTrace",
     "MaxOpsBeforeYield",
     "MixedScheduler",
     "PreventSchedulerYield",
     "Scheduler",
+    "SchedulerBinding",
     "SchedulerDispatcher",
     "SchedulerService",
+    "StackTrace",
     "with_dispatcher",
 ]

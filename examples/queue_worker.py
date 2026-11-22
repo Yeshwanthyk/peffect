@@ -22,6 +22,7 @@ from peffect import (
     Ref,
     Success,
     Tag,
+    TagBinding,
     acquire_release,
     add_finalizer,
     fail,
@@ -65,6 +66,9 @@ class ProcessorService:
 class Processor(Tag[ProcessorService], key="queue-example/Processor"): ...
 
 
+class ProcessorBinding(TagBinding[ProcessorService, Processor]): ...
+
+
 type Outcome = Receipt | Rejected
 
 
@@ -102,7 +106,7 @@ def pool(service: ProcessorService, started: Queue[int], gate: Deferred[None, Ne
     workers: list[Fiber[None, ProducerFailed]] = []
     for name in ["worker-a", "worker-b"]:
         fiber = yield from fork_scoped(
-            provide(Processor.context(service))(worker(name, inbox, outcomes, stopped)),
+            provide(ProcessorBinding.context(service))(worker(name, inbox, outcomes, stopped)),
             start_immediately=True,
         )
         workers.append(fiber)
@@ -134,7 +138,7 @@ def interrupted_worker(service: ProcessorService, started: Queue[int]):
     stopped = yield from Ref[list[str]].make([])
     yield from add_finalizer(lambda _: inbox.shutdown().as_(None))
     fiber = yield from fork_scoped(
-        provide(Processor.context(service))(worker("cancelled", inbox, outcomes, stopped)),
+        provide(ProcessorBinding.context(service))(worker("cancelled", inbox, outcomes, stopped)),
         start_immediately=True,
     )
     yield from inbox.offer(Job(7))
@@ -153,7 +157,9 @@ def producer_failure(service: ProcessorService):
     stopped = yield from Ref[list[str]].make([])
     yield from add_finalizer(lambda _: inbox.shutdown().as_(None))
     fiber = yield from fork_scoped(
-        provide(Processor.context(service))(worker("failed-input", inbox, outcomes, stopped)),
+        provide(ProcessorBinding.context(service))(
+            worker("failed-input", inbox, outcomes, stopped)
+        ),
         start_immediately=True,
     )
     yield from inbox.offer(Job(8))

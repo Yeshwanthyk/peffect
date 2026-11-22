@@ -6,7 +6,7 @@ from examples.parity.python_app import record
 from examples.parity.python_composed import (
     CheckoutError,
     Order,
-    Payments,
+    PaymentsBinding,
     PaymentsService,
     Receipt,
     make_checkout_app,
@@ -35,7 +35,7 @@ def parallel_batch():
         yield from record(f"batch.finished:{order.user_id}")
         return f"charged:{order.user_id}"
 
-    payments = Layer.succeed(Payments, PaymentsService(gated_charge))
+    payments = Layer.succeed(PaymentsBinding, PaymentsService(gated_charge))
     fiber: Fiber[list[Receipt], CheckoutError] = yield from fork(
         provide_layer(make_checkout_app(payments))(BATCH)
     )
@@ -59,7 +59,7 @@ def cancel_batch():
             yield from both_started.succeed(None)
         return (yield from never)
 
-    payments = Layer.succeed(Payments, PaymentsService(hanging_charge))
+    payments = Layer.succeed(PaymentsBinding, PaymentsService(hanging_charge))
     fiber: Fiber[list[Receipt], CheckoutError] = yield from fork(
         provide_layer(make_checkout_app(payments))(BATCH)
     )
@@ -90,7 +90,7 @@ COMPOSED_SCENARIOS: list[tuple[str, Effect[object, object, Never]]] = [
         provide_layer(
             make_checkout_app(
                 Layer.succeed(
-                    Payments,
+                    PaymentsBinding,
                     PaymentsService(
                         lambda order: record(f"sandbox.charge:{order.user_id}").as_("sandbox")
                     ),

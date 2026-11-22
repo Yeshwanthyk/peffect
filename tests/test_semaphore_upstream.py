@@ -815,9 +815,9 @@ def _logging_scheduler(log: list[str]) -> QueueingScheduler:
 
 
 async def test_exit_callback_runs_synchronously_with_the_dispatcher_on_success():
-    """contA calls onExit(exit) as the frame pops: no operation between the body's end and the
-    callback beyond the one delivering the value. The dispatcher is the running fiber's
-    (getCurrentFiber().currentDispatcher)."""
+    """contA calls onExit(exit) as the frame pops. A sync body hands its value to that frame in
+    its own operation (internal/effect.ts:1033-1042), so no operation separates them. The
+    dispatcher is the running fiber's (getCurrentFiber().currentDispatcher)."""
     log: list[str] = []
     scheduler = _logging_scheduler(log)
     seen: list[tuple[Exit[int, Never], object]] = []
@@ -833,8 +833,8 @@ async def test_exit_callback_runs_synchronously_with_the_dispatcher_on_success()
     body = sync(last_body_op)  # the body's only and last operation
     result = await run(exit_(on(scheduler, on_exit_with_dispatcher(body, callback))))
     assert succeeded(result, 7)
-    # one operation, delivering the value, pops the frame; an effect finalizer adds 3 or more
-    assert log[log.index("body") + 1 : log.index("body") + 3] == ["op", "callback"]
+    # an effect finalizer would add operations before the callback; the frame adds none
+    assert log[log.index("body") + 1] == "callback"
     ((ex, d),) = seen
     assert succeeded(ex, 7)
     assert d is scheduler

@@ -14,6 +14,7 @@ dev = [
     "hypothesis>=6.170.15",
     "harrow-code==0.4.1",
     "pydantic[email]>=2.9",
+    "httpx>=0.27",
 ]
 
 [build-system]
@@ -32,6 +33,7 @@ ignore = ["ANN401"]
 [tool.ruff.lint.per-file-ignores]
 # @gen bodies stay unannotated so pyright infers Effect[A, E, R].
 "examples/*" = ["ANN201", "ANN202"]
+"benchmarks/workloads.py" = ["ANN201", "ANN202"] # @gen inference, as in examples
 "tests/*" = ["ANN201", "ANN202"]
 "typetests/*" = ["ANN201", "ANN202"]
 # Effect/Exit/Cause need explicit covariant TypeVars: mypy doesn't infer PEP 695 variance.
@@ -40,9 +42,11 @@ ignore = ["ANN401"]
 "src/peffect/fiber.py" = ["UP046"]
 # Context[T] is phantom in T, so PEP 695 would infer it covariant; it must be contravariant.
 "src/peffect/context.py" = ["UP046"]
+# Frozen metadata needs explicit covariance; inferred __replace__ makes it invariant.
+"src/peffect/schedule.py" = ["UP046"]
 
 [tool.pyright]
-include = ["src", "tests", "scripts", "examples", "typetests/should_pass.py", "typetests/declared.py"]
+include = ["src", "tests", "scripts", "examples", "benchmarks", "typetests/should_pass.py", "typetests/declared.py", "typetests/schedule.py", "typetests/schedule_channels.py", "typetests/cache.py", "typetests/option.py", "typetests/transforms.py", "typetests/result.py", "typetests/duration.py", "typetests/context.py", "typetests/context_bindings.py", "typetests/cause_exit.py", "typetests/context_scope_core.py", "typetests/effect_composition.py", "typetests/fiber_core.py", "typetests/cause_exit_metadata.py", "typetests/core_call_forms.py", "typetests/runtime_annotations.py", "typetests/scope_call_forms.py"]
 exclude = ["vendor"]
 typeCheckingMode = "strict"
 reportUnnecessaryCast = "error"
@@ -52,6 +56,7 @@ pythonVersion = "3.13"
 reportUnknownParameterType = false  # unannotated @gen bodies: send type is Unknown (pyright#10279)
 
 [tool.pytest.ini_options]
+pythonpath = ["."]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]

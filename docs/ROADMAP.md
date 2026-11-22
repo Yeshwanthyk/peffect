@@ -1,5 +1,8 @@
 # Roadmap: from the kernel to the Effect v4 surface
 
+For the ordered work to close the audited gaps, see [the parity implementation plan](PARITY_PLAN.md).
+It defines the target, dependency DAG, per-unit proof, performance checks and open decisions.
+
 The rule Effect v4 follows, and this port keeps: only the kernel knows about fibers. In v4,
 `internal/core.ts` (768 lines) and `internal/effect.ts` (7,081 lines) hold the run loop, `Scope`
 and the Clock/Reference plumbing. Everything else (`Deferred`, `Queue`, `Layer`, `Schedule`, `Stream`)
@@ -53,7 +56,7 @@ increment, not a claim that the full runtime or its fidelity gaps are complete.
 | 3 (impl) | Queue (bounded, dropping, sliding, unbounded) | Queue.ts (2,175) | `queue.py` | public suspension, dispatcher and atomic Exit delivery | upstream ports, controlled interrupt/reentry sweeps, ownership ledgers and real vendor differential |
 | 3 (part ✓) | `all_`, `for_each(concurrency=)` ✓, `race` ✓, `timeout` ✓, FiberSet | effect.ts | `concurrent.py` | fork + observers + Semaphore + Clock | prop: losers interrupted and awaited before the result (K8 for combinators) |
 | 4 | Layer, MemoMap, ManagedRuntime | Layer.ts (2,856), ManagedRuntime.ts (474) | `layer.py`, `runtime.py` | Context + Scope + Deferred | a shared layer builds once; release in reverse; typetests on `Layer[ROut, E, RIn]` |
-| 5 | Duration, Schedule, `retry`, `repeat` | Schedule.ts (1,583) | `schedule.py` | Clock + `sleep` | TestClock: recorded delays match the schedule exactly |
+| 5 (first slice impl) | Duration, Schedule, `retry`, `repeat` | Schedule.ts (1,583) | `schedule.py`, `retry.py` | Clock + `sleep` | TestClock: recorded delays match the schedule exactly |
 | 6 | TaggedError, Codec over pydantic, Config | Schema.ts (19,389), Config.ts (1,630) | `codec.py`, `config.py` | pydantic `TypeAdapter`; issues from `ValidationError` | round-trip props: `decode(encode(x)) == x` |
 | 7 | Pull, Stream, Sink | Pull.ts (408), Stream.ts (12,299), Channel.ts (9,253) | `stream.py` | Pull = an effect that fails with Done; Queue + Scope | prop: early exit runs every upstream finalizer |
 | 8 | Logger, Tracer spans, Metric | Logger.ts, Tracer.ts, Metric.ts | `observe.py` | References + fiber annotations | spans nest by fiber tree |
@@ -238,4 +241,28 @@ gates and a composed scoped worker example. Source map: `QUEUE_SOURCE_MAP.md`; i
 Q1-Q10; lesson 08. Tests were committed red before implementation. Bounded vendor differential
 and isolated mutation sensitivity accompany generated ownership ledgers; these are not formal
 Queue verification. Only upstream state metadata and Pipeable/Inspectable/JSON spellings are
-excluded from this operational surface. Schedule/retry/repeat is the next primitive lane.
+excluded from this operational surface. Schedule/retry/repeat is implemented below.
+
+## Retry, Cache and HTTP composition (2026-11-17)
+
+Implemented and independently reviewed. The review found a mismatch between the HTTP example's
+documented 5xx retry policy and its status list; the classifier now covers the whole range,
+with loopback regressions for 501, 507 and 599. The full library verifier covers this unit.
+
+- Schedule allocates independent state per run. The first slice includes recurrence limits,
+  fixed spacing, exponential delays, time bounds and predicates, plus retry/repeat and fallback
+  drivers. Tests cover exact delays, metadata restoration and cancellation; positive and
+  negative type fixtures cover independent value, error and service channels. Lesson 09.
+- Cache provides bounded LRU storage, shared pending lookups, TTL, invalidation and last-waiter
+  cancellation. A public `fork_daemon(on_exit=...)` observer is registered before startup,
+  so TTL begins at full lookup publication. Concrete interrupt sweeps and retention tests
+  cover ownership; Cache itself is not formally modeled. Lesson 10.
+- `examples/http_worker.py` composes a scoped httpx client, per-attempt timeout, retry, Cache
+  and bounded queue workers against a local scripted HTTP server. It runs in the library
+  verifier; tests cover transient/permanent errors, deduplication, draining and cancellation
+  cleanup. Retry is demonstrated for idempotent GET requests. Lesson 11.
+
+Remaining Schedule surface includes jitter/Random, schedule algebra and delay modifiers.
+Remaining Cache surface includes refresh, exit-dependent TTL and lookup-time service requirements.
+Dependency cycles through daemon lookups are not detected. These slices do not complete the
+full upstream Schedule or Cache APIs.

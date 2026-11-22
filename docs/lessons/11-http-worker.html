@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>An HTTP worker: retry, timeout, cache and owned sockets</title>
+<style>
+body{font:16px/1.55 system-ui;max-width:960px;margin:40px auto;padding:0 24px;color:#172033;background:#f6f8fb}h1{font-size:32px}h2{margin-top:32px}pre{background:#172033;color:#e4eaf5;padding:20px;overflow:auto;border-radius:10px}table{border-collapse:collapse;width:100%;background:white}th,td{text-align:left;vertical-align:top;padding:12px;border-bottom:1px solid #dce3ed}.states{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.state{border:2px solid #607798;border-radius:12px;background:white;padding:18px;flex:1;min-width:150px}.state strong{display:block}.note{border-left:4px solid #307a89;padding:12px 18px;background:#e7f2f4}.warn{border-left:4px solid #b4572e;padding:12px 18px;background:#f8ece6}code{font-family:ui-monospace,monospace}
+</style></head><body>
+<h1>An HTTP worker: retry, timeout, cache and owned sockets</h1>
+<p><code>examples/http_worker.py</code> fetches documents over real HTTP with a bounded pool of workers. It puts the Queue (lesson 08), Schedule (lesson 09) and Cache together with an <code>httpx.AsyncClient</code> owned by a Layer. Run it with <code>uv run python examples/http_worker.py</code>: it starts a scripted loopback server (<code>examples/http_worker_server.py</code>) and makes no other network call.</p>
+<div class="states" aria-label="One job"><div class="state"><strong>Queue</strong><code>bounded(workers)</code>: the producer waits while it is full.</div><span>→</span><div class="state"><strong>Cache</strong>One lookup per key; callers of an in-flight key join it.</div><span>→</span><div class="state"><strong>retry</strong><code>up_to(exponential("100 millis"), times=3)</code>, <code>while_=is_transient</code></div><span>→</span><div class="state"><strong>One attempt</strong><code>timeout(GET → status → validate)</code></div></div>
+<h2>One attempt</h2>
+<pre>request = attempt(lambda: client.get(f"/documents/{key}"), catch=httpx.TransportError)
+one = request.catch_all(transport).flat_map(lambda response: decode(key, response))
+return timeout(one, policy.attempt_timeout).catch_all(timed_out)   # TimeoutError → Transient</pre>
+<p><code>attempt</code> runs the request as an asyncio task. Interrupting the fiber cancels the task and waits for it, so a request abandoned by a timeout or by cancellation closes its connection before the effect continues. <code>decode</code> classifies the status and validates the body with pydantic <em>inside</em> the attempt, so <code>while_</code> sees a malformed body as a <code>Permanent</code> error and does not retry it.</p>
+<p><code>timeout</code> adds peffect's <code>TimeoutError</code> to the error type. <code>retry</code> would pass it to <code>is_transient</code>, which says no, so a timeout would fail at once. <code>timed_out</code> turns it into <code>Transient</code> explicitly. The client is built with <code>timeout=None</code>, so the only timeout is this one. It runs on the fiber's Clock and covers connect, send and body read together.</p>
+<h2>What fails how</h2>
+<table><tr><th>Outcome of an attempt</th><th>Error</th><th>Retried?</th></tr>
+<tr><td>408, 429, 500, 502, 503, 504</td><td><code>Transient("status N")</code></td><td>Yes, up to 3 times</td></tr>
+<tr><td>Refused, reset or disconnected (<code>httpx.TransportError</code>)</td><td><code>Transient("transport: …")</code></td><td>Yes</td></tr>
+<tr><td>No response within <code>attempt_timeout</code></td><td><code>Transient("attempt timed out")</code></td><td>Yes</td></tr>
+<tr><td>Any other non-200 status (404, 410, 401…)</td><td><code>Permanent("status N")</code></td><td>No: fails at once, with no delay</td></tr>
+<tr><td>200 with a body that is not a <code>Document</code>, or a Document for another key</td><td><code>Permanent(…)</code></td><td>No</td></tr>
+<tr><td>Any other exception from httpx or pydantic</td><td>A defect</td><td>No: it ends the worker, and the run fails when the worker is joined</td></tr></table>
+<p>Once the retries are used up, the fetch fails with the <em>last</em> <code>Transient</code>. The worker records it as <code>Failed(job, error)</code> and takes the next job, so one bad key does not stop the pool.</p>
+<h2>Budget: per attempt, not per job</h2>
+<p><code>attempt_timeout</code> bounds one attempt. With 3 retries, a job can take up to <code>4 × attempt_timeout + 100 + 200 + 400 ms</code>. For a deadline on the whole fetch, wrap the retried effect in a second, outer <code>timeout</code>.</p>
+<h2>Only idempotent reads are retried</h2>
+<div class="warn">This policy is safe because a GET does not change server state: running it twice gives the same result as running it once. Do not copy it onto a write. A POST that timed out or lost its connection may already have been applied, and sending it again can apply it twice. Retry writes only when the server deduplicates them by an idempotency key you send, and treat every other ambiguous write as an unknown outcome to reconcile, not as a failure to retry.</div>
+<h2>The Cache</h2>
+<pre>cache = yield from Cache[str, Document, HttpError].make(
+    lookup=lambda key: fetch(client, key, policy),   # the retried fetch
+    capacity=policy.cache_capacity, time_to_live=policy.cache_ttl)</pre>
+<p>Jobs with the same key make one request, and callers of an in-flight key join the running lookup. The Cache keeps failures as well as successes until the TTL ends. A key that exhausted its retries stays failed for <code>cache_ttl</code>. An interrupted lookup is not cached. <code>make</code> takes the lookup's requirements (R); <code>get</code> needs none.</p>
+<h2>Who owns which resource</h2>
+<table><tr><th>Resource</th><th>Owner</th><th>Released when</th></tr>
+<tr><td><code>httpx.AsyncClient</code> and its connection pool</td><td>The Fetcher layer, through <code>acquire_release</code></td><td>The layer's scope closes: after the workers stop, however the run ends</td></tr>
+<tr><td>Worker fibers</td><td><code>fork_scoped</code> in <code>run_jobs</code>'s scope</td><td>Joined after <code>inbox.await_()</code>, or interrupted when the scope closes</td></tr>
+<tr><td>An in-flight request's socket</td><td>The <code>attempt</code> task</td><td>The attempt ends: on success, on timeout, or on interruption</td></tr>
+<tr><td>The queue</td><td>A finalizer registered before the workers</td><td>Shut down after the workers on an exceptional exit</td></tr></table>
+<p>Cancelling the asyncio task that runs the program interrupts the workers. Their requests are cancelled, the server sees each connection close, and then the client is closed. <code>run_exit</code> returns only after all of this, so a test can check each step right after the cancellation.</p>
+<h2>Testing without sleeps</h2>
+<div class="note">The tests coordinate only on state they can observe. The server exposes hits, open connections and requests in flight through an <code>asyncio.Condition</code>. A <code>GatedClock</code>, provided with <code>provide(Clock.context(clock))</code>, announces every sleep before it waits. Taking a 100 ms request from it proves the backoff sleep is registered, which seeing a request arrive at the server does not. The test then checks the hit count and wakes that sleep. A wake set before the sleeper reaches its wait is not lost.</div>
+<p>Each test runs under a 10 s real bound, so a hang fails the test. The client is built with <code>trust_env=False</code>, so no proxy or netrc setting from the environment can route loopback traffic elsewhere.</p>
+</body></html>

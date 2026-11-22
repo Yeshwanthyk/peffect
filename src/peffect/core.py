@@ -27,11 +27,26 @@ from __future__ import annotations
 import asyncio
 import inspect
 from collections.abc import Awaitable, Callable, Generator, Mapping
+from dataclasses import dataclass
 from functools import wraps
+from traceback import extract_stack, format_list
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, ClassVar, Generic, Never, TypeVar, cast, final, overload
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    ClassVar,
+    Final,
+    Generic,
+    Never,
+    Protocol,
+    TypeGuard,
+    TypeVar,
+    cast,
+    final,
+    overload,
+)
 
-from peffect.cause import Cause, Interrupt
+from peffect.cause import Cause, Fail, Interrupt
 
 if TYPE_CHECKING:
     from peffect.fiber import Fiber, SchedulerDispatcher
@@ -42,12 +57,25 @@ R_co = TypeVar("R_co", covariant=True)
 
 type AnyEffect = Effect[Any, Any, Any]
 type AnyFiber = Fiber[Any, Any]
+type _TagClasses[X] = type[X] | tuple[type[X], *tuple[type[X], ...]]
+
 type _F[X, Y] = Callable[[X], Y]
 """One pipe step: what `Effect.pipe` and the pipeables take."""
 type ContextMap = Mapping[str, Any]
 """A fiber's services, keyed by tag key string. Read-only: update_context installs a fresh copy."""
 
 EMPTY_CONTEXT: ContextMap = MappingProxyType({})
+STACK_FRAME_KEY: Final = "effect/References/CurrentStackFrame"
+
+
+@final
+@dataclass(frozen=True, slots=True, eq=False)
+class StackFrame:
+    """A captured Effect call site and its parent. Holds only text, never a Python frame."""
+
+    name: str
+    stack: str | None = None
+    parent: StackFrame | None = None
 
 
 class Effect(Generic[A_co, E_co, R_co]):
@@ -396,7 +424,9 @@ class Effect(Generic[A_co, E_co, R_co]):
         return out
 
     def map[B](self, f: Callable[[A_co], B]) -> Effect[B, E_co, R_co]:
-        return OnSuccess(self, lambda a: Success(f(a)))
+        """``f``'s result goes to the next continuation in the same operation (mapCont,
+        internal/effect.ts:1599-1602, :1972)."""
+        return PureCont(self, lambda a: Success(f(a)))
 
     def flat_map[B, E2, R2](
         self, f: Callable[[A_co], Effect[B, E2, R2]]
@@ -418,10 +448,180 @@ class Effect(Generic[A_co, E_co, R_co]):
     ) -> Effect[A_co | B, E2, R_co | R2]:
         return _catch_all(self, handler)
 
+    @overload
+    def catch_if[X, B, E2 = Never, R2 = Never](
+        self,
+        predicate: Callable[[E_co], TypeGuard[X]],
+        handler: Callable[[X], Effect[B, E2, R2]],
+        *,
+        or_else: Callable[[E_co], Effect[B, E2, R2]] | None = None,
+    ) -> Effect[A_co | B, E_co | E2, R_co | R2]: ...
+    @overload
+    def catch_if[B, E2 = Never, R2 = Never](
+        self,
+        predicate: Callable[[E_co], bool],
+        handler: Callable[[E_co], Effect[B, E2, R2]],
+        *,
+        or_else: Callable[[E_co], Effect[B, E2, R2]] | None = None,
+    ) -> Effect[A_co | B, E_co | E2, R_co | R2]: ...
+    def catch_if(
+        self,
+        predicate: Callable[[E_co], bool],
+        handler: Callable[[Any], AnyEffect],
+        *,
+        or_else: Callable[[E_co], AnyEffect] | None = None,
+    ) -> AnyEffect:
+        """Test the first recoverable error. A TypeGuard narrows the selected handler's input.
+
+        The source E is retained in the result: a miss passes through the whole cause, and a
+        cause with a defect can retain a typed Done without calling either arm.
+        """
+        return _catch_filtered(
+            self, lambda error: handler(error) if predicate(error) else None, or_else
+        )
+
+    def catch_tag[X, B, E2 = Never, R2 = Never](
+        self,
+        classes: _TagClasses[X],
+        handler: Callable[[X], Effect[B, E2, R2]],
+        *,
+        or_else: Callable[[E_co], Effect[B, E2, R2]] | None = None,
+    ) -> Effect[A_co | B, E_co | E2, R_co | R2]:
+        """Match the first recoverable error against one class or a nonempty tuple of classes.
+
+        On a miss, call the fallback with that error or pass through the original cause.
+        Source E remains in the result, as in catch_if.
+        """
+        case = CatchTagCase(classes, handler)
+        return _catch_filtered(self, case.apply, or_else)
+
+    def catch_tags[B = Never, E2 = Never, R2 = Never](
+        self,
+        *cases: CatchTagCase[B, E2, R2],
+        or_else: Callable[[E_co], Effect[B, E2, R2]] | None = None,
+    ) -> Effect[A_co | B, E_co | E2, R_co | R2]:
+        """Try ordered class/handler cases on the first recoverable error, stopping at a match.
+
+        The fallback sees the original error when no case matches. Without it, the whole
+        cause passes through. Source E remains in the result, as in catch_if.
+        """
+
+        def select(error: object) -> Effect[B, E2, R2] | None:
+            for case in cases:
+                selected = case.apply(error)
+                if selected is not None:
+                    return selected
+            return None
+
+        return _catch_filtered(self, select, or_else)
+
     def catch_cause[B, E2 = Never, R2 = Never](
         self, handler: Callable[[Cause[E_co]], Effect[B, E2, R2]]
     ) -> Effect[A_co | B, E2, R_co | R2]:
         return OnFailure(self, handler)
+
+    # -- value/error transforms and matching (PARITY_PLAN P03 S1) --------------------------------
+    # Match arms are isolated: a failure or raise in on_success never reaches on_failure, and
+    # the reverse. A raise in any callback is a defect (Die) of the result. Both arms share one
+    # typevar per channel, which pyright widens to the union of the arms; two typevars that
+    # both solve to Never would be reported as Unknown (same as schedule.while_).
+
+    def as_void(self) -> Effect[None, E_co, R_co]:
+        """Succeed with None instead of the value (internal/effect.ts:1678)."""
+        return OnSuccess(self, _unit)
+
+    def map_error[E2](self, f: Callable[[E_co], E2]) -> Effect[A_co, E2, R_co]:
+        """Map every Fail in the cause in place, Done payloads included; Die and Interrupt
+        reasons and the order are kept. Not recovery: a cause with a defect still has its
+        Fails mapped (mapError via causeMap, internal/effect.ts:271-287, :3454)."""
+        return OnFailure(self, lambda cause: Failure(_map_fails(cause, f)))
+
+    def map_both[B, E2](
+        self, *, on_failure: Callable[[E_co], E2], on_success: Callable[[A_co], B]
+    ) -> Effect[B, E2, R_co]:
+        """map_error and map together (internal/effect.ts:3471)."""
+        return _match_exit(
+            self,
+            lambda cause: Failure(_map_fails(cause, on_failure)),
+            lambda a: Sync(lambda: on_success(a)),
+        )
+
+    def flip(self) -> Effect[E_co, A_co, R_co]:
+        """Swap channels: the first typed failure succeeds, the value fails. A defect is not
+        recoverable, so it stays a failure (matchEffect, internal/effect.ts:1621)."""
+        return _match_exit(self, lambda cause: _recover_first(cause, Success), fail)
+
+    def or_die(self) -> Effect[A_co, Never, R_co]:
+        """The first typed failure becomes a defect holding that same value, not wrapped
+        (catch_(self, die), internal/effect.ts:3489). With a defect already present, every
+        non-Done Fail is elected to a Die."""
+        return _catch_all(self, die)
+
+    def or_else_succeed[B](self, f: Callable[[E_co], B]) -> Effect[A_co | B, Never, R_co]:
+        """Recover the first typed failure with a plain value (internal/effect.ts:3494)."""
+        return _catch_all(self, lambda e: Success(f(e)))
+
+    def ignore(self) -> Effect[None, Never, R_co]:
+        """Drop the value and any recoverable typed failure. Defects and interrupts still fail
+        (matchEffect, internal/effect.ts:3543). Upstream's log/message options are not ported."""
+        return _catch_all(OnSuccess(self, _unit), _unit)
+
+    def tap_error[B, E2 = Never, R2 = Never](
+        self, f: Callable[[E_co], Effect[B, E2, R2]]
+    ) -> Effect[A_co, E_co | E2, R_co | R2]:
+        """Run ``f`` on the first typed failure, even beside a defect, then fail with the
+        original cause; ``f``'s own failure replaces it (tapCauseFilter with findError,
+        internal/effect.ts:161-170, :2872)."""
+        return OnFailure(self, lambda cause: _tap_first_fail(cause, f))
+
+    def tap_cause[B, E2 = Never, R2 = Never](
+        self, f: Callable[[Cause[E_co]], Effect[B, E2, R2]]
+    ) -> Effect[A_co, E_co | E2, R_co | R2]:
+        """Run ``f`` on any failure's cause, then fail with that same cause
+        (internal/effect.ts:2803)."""
+        return OnFailure(self, lambda cause: OnSuccess(f(cause), lambda _: Failure(cause)))
+
+    def match[B](
+        self, *, on_failure: Callable[[E_co], B], on_success: Callable[[A_co], B]
+    ) -> Effect[B, Never, R_co]:
+        """Fold the value or the first recoverable typed failure into a value; a defect stays a
+        failure (MatchImpl, internal/effect.ts:3690-3700)."""
+        return PureCont(
+            exit_(self),
+            _arm(
+                lambda cause: _recover_first(cause, lambda e: Success(on_failure(e))),
+                lambda a: Success(on_success(a)),
+            ),
+        )
+
+    def match_cause[B](
+        self, *, on_failure: Callable[[Cause[E_co]], B], on_success: Callable[[A_co], B]
+    ) -> Effect[B, Never, R_co]:
+        """Fold the value or the whole cause into a value (internal/effect.ts:3701-3725)."""
+        return PureCont(
+            exit_(self),
+            _arm(lambda cause: Success(on_failure(cause)), lambda a: Success(on_success(a))),
+        )
+
+    def match_effect[B, E2, R2](
+        self,
+        *,
+        on_failure: Callable[[E_co], Effect[B, E2, R2]],
+        on_success: Callable[[A_co], Effect[B, E2, R2]],
+    ) -> Effect[B, E2, R_co | R2]:
+        """Continue with either arm; only a recoverable typed failure reaches on_failure
+        (internal/effect.ts:3752-3784)."""
+        return _match_exit(self, lambda cause: _recover_first(cause, on_failure), on_success)
+
+    def match_cause_effect[B, E2, R2](
+        self,
+        *,
+        on_failure: Callable[[Cause[E_co]], Effect[B, E2, R2]],
+        on_success: Callable[[A_co], Effect[B, E2, R2]],
+    ) -> Effect[B, E2, R_co | R2]:
+        """Continue with either arm; on_failure gets every cause, defects and interrupts
+        included (internal/effect.ts:3637-3667)."""
+        return _match_exit(self, on_failure, on_success)
 
     def on_exit[E2 = Never, R2 = Never](
         self, f: Callable[[Exit[A_co, E_co]], Effect[Any, E2, R2]]
@@ -441,11 +641,15 @@ class Effect(Generic[A_co, E_co, R_co]):
 
 @final
 class Success(Effect[A_co, Never, Never]):
-    __slots__ = ("value",)
+    __slots__ = ("_value",)
     __match_args__ = ("value",)
 
     def __init__(self, value: A_co) -> None:
-        self.value = value
+        self._value = value
+
+    @property
+    def value(self) -> A_co:
+        return self._value
 
     def _eval(self, fiber: AnyFiber) -> AnyEffect | None:
         k = fiber._pop(ok=True)  # pyright: ignore[reportPrivateUsage]
@@ -464,7 +668,7 @@ class Failure(Effect[Never, E_co, Never]):
         self.cause = cause
 
     def _eval(self, fiber: AnyFiber) -> AnyEffect | None:
-        cause: Cause[Any] = self.cause
+        cause: Cause[Any] = fiber.annotate_failure(self.cause)
         k = fiber._pop(ok=False)  # pyright: ignore[reportPrivateUsage]
         if fiber.interrupted is not None and fiber.interruptible:
             # Interrupted: skip every handler until something masks the fiber (a finalizer frame
@@ -476,14 +680,43 @@ class Failure(Effect[Never, E_co, Never]):
                 k = fiber._pop(ok=False)  # pyright: ignore[reportPrivateUsage]
             if skipped:
                 cause = cause.without_fails()
-            cause = cause + fiber.take_interrupt()
+            cause = append_interrupts(cause, fiber.take_interrupt())
         return k.on_err(cause, fiber) if k is not None else fiber._done(Failure(cause))  # pyright: ignore[reportPrivateUsage]
 
     def __repr__(self) -> str:
         return f"Failure({self.cause!r})"
 
 
+def append_interrupts[E](cause: Cause[E], interrupts: Cause[object]) -> Cause[E]:
+    """Merge pending signals by interruptor and backing annotation map identity.
+
+    General Cause combination can call user equality while the fiber is unwinding.
+    This operation only compares interrupt IDs and never compares reason payloads
+    or annotation values (internal/core.ts:332-345).
+    """
+    reasons = list(cause.reasons)
+    for reason in interrupts.reasons:
+        if isinstance(reason, Interrupt) and not any(
+            isinstance(previous, Interrupt)
+            and previous.annotations is reason.annotations
+            and _same_interruptor(previous.by, reason.by)
+            for previous in reasons
+        ):
+            reasons.append(reason)
+    return cause if len(reasons) == len(cause.reasons) else Cause(tuple(reasons))
+
+
+def _same_interruptor(left: int | None, right: int | None) -> bool:
+    return left is right or (
+        left is not None and right is not None and int.__eq__(left, right) is True
+    )
+
+
 type Exit[A, E] = Success[A] | Failure[E]
+
+EXIT_TYPE_ID: Final = "~effect/Exit"
+setattr(Success, EXIT_TYPE_ID, EXIT_TYPE_ID)
+setattr(Failure, EXIT_TYPE_ID, EXIT_TYPE_ID)
 
 UNIT: Success[None] = Success(None)
 
@@ -501,7 +734,8 @@ class Sync(Effect[A_co, Never, Never]):
         self.thunk = thunk
 
     def _eval(self, fiber: AnyFiber) -> AnyEffect | None:
-        return Success(self.thunk())  # a raise is caught by the run loop -> Die
+        # Delivered in this operation (internal/effect.ts:1033-1042); a raise -> Die.
+        return fiber.continue_with(self.thunk())
 
 
 @final
@@ -691,10 +925,33 @@ class ExitFrame(Effect[Any, Never, R_co], Frame):
         return self.eff
 
     def on_ok(self, value: Any, fiber: AnyFiber) -> AnyEffect | None:
-        return Success(Success(value))
+        return fiber.succeed_with(Success(value))
 
     def on_err(self, cause: Cause[Any], fiber: AnyFiber) -> AnyEffect | None:
-        return Success(Failure(cause))
+        return fiber.succeed_with(Failure(cause))
+
+
+@final
+class PureCont(Effect[Any, Any, Any], Frame):
+    """A continuation that computes its outcome without running an effect: ``f`` returns an
+    Exit. A Success goes on to the next continuation in this same operation through
+    ``Fiber.succeed_with``; a Failure goes back to the loop. Effect v4: mapCont, succeedPayload
+    and matchSuccess / Match / MatchCause, internal/effect.ts:1579-1602, :3686-3725."""
+
+    __slots__ = ("eff", "f")
+    kind = OK
+
+    def __init__(self, eff: AnyEffect, f: Callable[[Any], Exit[Any, Any]]) -> None:
+        self.eff = eff
+        self.f = f
+
+    def _eval(self, fiber: AnyFiber) -> AnyEffect | None:
+        fiber.stack.append(self)
+        return self.eff
+
+    def on_ok(self, value: Any, fiber: AnyFiber) -> AnyEffect | None:
+        outcome = self.f(value)
+        return fiber.succeed_with(outcome.value) if isinstance(outcome, Success) else outcome
 
 
 def _mask_while_popping(fiber: AnyFiber) -> None:
@@ -924,7 +1181,8 @@ def fail_cause[E](cause: Cause[E]) -> Effect[Never, E, Never]:
     return Failure(cause)
 
 
-def die(defect: BaseException) -> Effect[Never, Never, Never]:
+def die(defect: object) -> Effect[Never, Never, Never]:
+    """Die with the given payload. run_exit preserves it; run wraps non-exceptions."""
     return Failure(Cause.die(defect))
 
 
@@ -1100,41 +1358,385 @@ def update_context[A, E, R](
 # ================================================================================================
 # Error handling and finalization
 #
-# Two spellings. Methods (`eff.catch_all(h)`) give the handler the precise error type. Pipeables
-# (`eff.pipe(catch_all(h))`) build the handler before they see `eff`, and Python can't infer a
-# lambda's parameter from a later call, so their handler parameter is Any. catch_tag pipes cleanly
-# because the class names the type.
+# Methods and data-first calls know the source error type. Curried calls bind callbacks before
+# seeing the source, so annotate a callback when its input is otherwise unknown. catch_tag can
+# infer the handler input from the class, and catch_all defaults an untyped handler input to Any.
 # ================================================================================================
 
 
-def _first_recoverable(cause: Cause[Any]) -> tuple[bool, Any]:
-    """A typed failure is recoverable unless a defect is also present (v4 effect.ts:184-200)."""
+def _recover_first[T](cause: Cause[Any], on_error: Callable[[Any], T]) -> T | Failure[Any]:
+    """Hand the first typed failure to ``on_error`` unless a defect is present; then every
+    non-Done failure is elected to a defect and nothing recovers. An interrupt does not block
+    recovery. A cause without any Fail passes through as the same object.
+    Effect v4: findRecoverableError, internal/effect.ts:184-200."""
     if cause.defects:
-        return False, None
-    for e in cause.failures:
-        return True, e
-    return False, None
+        return Failure(cause.elect_defects())
+    failures = cause.failures
+    return on_error(failures[0]) if failures else Failure(cause)
 
 
 def _catch_all(eff: AnyEffect, handler: Callable[[Any], AnyEffect]) -> AnyEffect:
-    def on_err(cause: Cause[Any]) -> AnyEffect:
-        ok, err = _first_recoverable(cause)
-        return handler(err) if ok else Failure(cause)
-
-    return OnFailure(eff, on_err)
+    return OnFailure(eff, lambda cause: _recover_first(cause, handler))
 
 
-@final
-class catch_all[B, E2, R2]:
-    """eff.pipe(catch_all(lambda e: ...)): recover from any typed failure. Defects pass through."""
+def _catch_filtered[A, E, R, B, E2, R2](
+    eff: Effect[A, E, R],
+    select: Callable[[E], Effect[B, E2, R2] | None],
+    or_else: Callable[[E], Effect[B, E2, R2]] | None,
+) -> Effect[A | B, E | E2, R | R2]:
+    def on_failure(cause: Cause[E]) -> Effect[B, E | E2, R2]:
+        def recover(error: E) -> Effect[B, E | E2, R2]:
+            selected = select(error)
+            if selected is not None:
+                return selected
+            return Failure(cause) if or_else is None else or_else(error)
 
-    __slots__ = ("handler",)
+        return _recover_first(cause, recover)
 
-    def __init__(self, handler: Callable[[Any], Effect[B, E2, R2]]) -> None:
-        self.handler = handler
+    return OnFailure(eff, on_failure)
 
-    def __call__[A, R](self, eff: Effect[A, Any, R]) -> Effect[A | B, E2, R | R2]:
-        return _catch_all(eff, self.handler)
+
+def _unit(_: object) -> Success[None]:
+    return UNIT
+
+
+def _map_fails(cause: Cause[Any], f: Callable[[Any], object]) -> Cause[Any]:
+    """Every Fail's error through ``f``, in place and without dedupe; a cause without a Fail is
+    returned as the same object. Effect v4: causeMap, internal/effect.ts:271-287."""
+    if not cause.failures:
+        return cause
+    return Cause(tuple(Fail(f(r.error)) if isinstance(r, Fail) else r for r in cause.reasons))
+
+
+def _tap_first_fail(cause: Cause[Any], f: Callable[[Any], AnyEffect]) -> AnyEffect:
+    failures = cause.failures
+    if not failures:
+        return Failure(cause)
+    return OnSuccess(f(failures[0]), lambda _: Failure(cause))
+
+
+def _match_exit(
+    eff: AnyEffect,
+    on_failure: Callable[[Cause[Any]], AnyEffect],
+    on_success: Callable[[Any], AnyEffect],
+) -> AnyEffect:
+    """matchCauseEffect without a new frame: ``exit_`` turns the outcome into a value, then one
+    continuation picks an arm. No handler sits above either arm, so they are isolated, and an
+    interrupt skips both like any non-restoring handler (internal/effect.ts:3637-3667)."""
+
+    return OnSuccess(exit_(eff), _arm(on_failure, on_success))
+
+
+def _arm[T](
+    on_failure: Callable[[Cause[Any]], T], on_success: Callable[[Any], T]
+) -> Callable[[Exit[Any, Any]], T]:
+    def arm(outcome: Exit[Any, Any]) -> T:
+        if isinstance(outcome, Success):
+            return on_success(outcome.value)
+        return on_failure(outcome.cause)
+
+    return arm
+
+
+# The no-extra-services overloads avoid an unsolved R | R2 when both are Never.
+# Curried signatures bind callback inputs first and infer the remaining channels on application.
+class _CatchAll[E, B, E2, R2](Protocol):
+    def __call__[A, R](self, eff: Effect[A, E, R], /) -> Effect[A | B, E2, R | R2]: ...
+
+
+@overload
+def catch_all[A, E, B, E2 = Never, R = Never](
+    eff: Effect[A, E, R], handler: Callable[[E], Effect[B, E2, Never]], /
+) -> Effect[A | B, E2, R]: ...
+@overload
+def catch_all[A, E, B, E2 = Never, R2 = Never, R = Never](
+    eff: Effect[A, E, R], handler: Callable[[E], Effect[B, E2, R2]], /
+) -> Effect[A | B, E2, R | R2]: ...
+@overload
+def catch_all[B, E = Any, E2 = Never, R2 = Never](
+    handler: Callable[[E], Effect[B, E2, R2]],
+) -> _CatchAll[E, B, E2, R2]: ...
+def catch_all(handler: Any, f: Any = None) -> Any:
+    if f is not None:
+        return handler.catch_all(f)
+
+    def apply(source: AnyEffect) -> AnyEffect:
+        return source.catch_all(handler)
+
+    return apply
+
+
+@overload
+def map_error[A, E, R, E2](eff: Effect[A, E, R], f: Callable[[E], E2], /) -> Effect[A, E2, R]: ...
+@overload
+def map_error[A, E, R, E2](
+    f: Callable[[E], E2], /
+) -> Callable[[Effect[A, E, R]], Effect[A, E2, R]]: ...
+def map_error(eff: Any, f: Any = None, /) -> Any:
+    if f is None:
+
+        def apply(source: AnyEffect) -> AnyEffect:
+            return source.map_error(eff)
+
+        return apply
+    return eff.map_error(f)
+
+
+@overload
+def or_else_succeed[A, E, R, B](
+    eff: Effect[A, E, R], f: Callable[[E], B], /
+) -> Effect[A | B, Never, R]: ...
+@overload
+def or_else_succeed[A, E, R, B](
+    f: Callable[[E], B], /
+) -> Callable[[Effect[A, E, R]], Effect[A | B, Never, R]]: ...
+def or_else_succeed(eff: Any, f: Any = None, /) -> Any:
+    if f is None:
+
+        def apply(source: AnyEffect) -> AnyEffect:
+            return source.or_else_succeed(eff)
+
+        return apply
+    return eff.or_else_succeed(f)
+
+
+class _TapError[E, E2, R2](Protocol):
+    def __call__[A, R](self, eff: Effect[A, E, R], /) -> Effect[A, E | E2, R | R2]: ...
+
+
+@overload
+def tap_error[A, E, B, E2 = Never, R = Never](
+    eff: Effect[A, E, R], f: Callable[[E], Effect[B, E2, Never]], /
+) -> Effect[A, E | E2, R]: ...
+@overload
+def tap_error[A, E, B, E2 = Never, R2 = Never, R = Never](
+    eff: Effect[A, E, R], f: Callable[[E], Effect[B, E2, R2]], /
+) -> Effect[A, E | E2, R | R2]: ...
+@overload
+def tap_error[E, B, E2 = Never, R2 = Never](
+    f: Callable[[E], Effect[B, E2, R2]], /
+) -> _TapError[E, E2, R2]: ...
+def tap_error(eff: Any, f: Any = None, /) -> Any:
+    if f is None:
+
+        def apply(source: AnyEffect) -> AnyEffect:
+            return source.tap_error(eff)
+
+        return apply
+    return eff.tap_error(f)
+
+
+@overload
+def tap_cause[A, E, B, E2 = Never, R = Never](
+    eff: Effect[A, E, R], f: Callable[[Cause[E]], Effect[B, E2, Never]], /
+) -> Effect[A, E | E2, R]: ...
+@overload
+def tap_cause[A, E, B, E2 = Never, R2 = Never, R = Never](
+    eff: Effect[A, E, R], f: Callable[[Cause[E]], Effect[B, E2, R2]], /
+) -> Effect[A, E | E2, R | R2]: ...
+@overload
+def tap_cause[E, B, E2 = Never, R2 = Never](
+    f: Callable[[Cause[E]], Effect[B, E2, R2]], /
+) -> _TapError[E, E2, R2]: ...
+def tap_cause(eff: Any, f: Any = None, /) -> Any:
+    if f is None:
+
+        def apply(source: AnyEffect) -> AnyEffect:
+            return source.tap_cause(eff)
+
+        return apply
+    return eff.tap_cause(f)
+
+
+@overload
+def map_both[A, E, R, B, E2](
+    eff: Effect[A, E, R],
+    /,
+    *,
+    on_failure: Callable[[E], E2],
+    on_success: Callable[[A], B],
+) -> Effect[B, E2, R]: ...
+@overload
+def map_both[A, E, R, B, E2](
+    *,
+    on_failure: Callable[[E], E2],
+    on_success: Callable[[A], B],
+) -> Callable[[Effect[A, E, R]], Effect[B, E2, R]]: ...
+def map_both(
+    eff: AnyEffect | None = None,
+    /,
+    *,
+    on_failure: Callable[[Any], Any],
+    on_success: Callable[[Any], Any],
+) -> Any:
+    if eff is None:
+
+        def apply(source: AnyEffect) -> AnyEffect:
+            return source.map_both(on_failure=on_failure, on_success=on_success)
+
+        return apply
+    return eff.map_both(on_failure=on_failure, on_success=on_success)
+
+
+@overload
+def match[A, E, R, B](
+    eff: Effect[A, E, R],
+    /,
+    *,
+    on_failure: Callable[[E], B],
+    on_success: Callable[[A], B],
+) -> Effect[B, Never, R]: ...
+@overload
+def match[A, E, R, B](
+    *,
+    on_failure: Callable[[E], B],
+    on_success: Callable[[A], B],
+) -> Callable[[Effect[A, E, R]], Effect[B, Never, R]]: ...
+def match(
+    eff: AnyEffect | None = None,
+    /,
+    *,
+    on_failure: Callable[[Any], Any],
+    on_success: Callable[[Any], Any],
+) -> Any:
+    if eff is None:
+
+        def apply(source: AnyEffect) -> AnyEffect:
+            return source.match(on_failure=on_failure, on_success=on_success)
+
+        return apply
+    return eff.match(on_failure=on_failure, on_success=on_success)
+
+
+@overload
+def match_cause[A, E, R, B](
+    eff: Effect[A, E, R],
+    /,
+    *,
+    on_failure: Callable[[Cause[E]], B],
+    on_success: Callable[[A], B],
+) -> Effect[B, Never, R]: ...
+@overload
+def match_cause[A, E, R, B](
+    *,
+    on_failure: Callable[[Cause[E]], B],
+    on_success: Callable[[A], B],
+) -> Callable[[Effect[A, E, R]], Effect[B, Never, R]]: ...
+def match_cause(
+    eff: AnyEffect | None = None,
+    /,
+    *,
+    on_failure: Callable[[Any], Any],
+    on_success: Callable[[Any], Any],
+) -> Any:
+    if eff is None:
+
+        def apply(source: AnyEffect) -> AnyEffect:
+            return source.match_cause(on_failure=on_failure, on_success=on_success)
+
+        return apply
+    return eff.match_cause(on_failure=on_failure, on_success=on_success)
+
+
+@overload
+def match_effect[A, E, B, E2 = Never, R = Never](
+    eff: Effect[A, E, R],
+    /,
+    *,
+    on_failure: Callable[[E], Effect[B, E2, Never]],
+    on_success: Callable[[A], Effect[B, E2, Never]],
+) -> Effect[B, E2, R]: ...
+@overload
+def match_effect[A, E, B, E2 = Never, R2 = Never, R = Never](
+    eff: Effect[A, E, R],
+    /,
+    *,
+    on_failure: Callable[[E], Effect[B, E2, R2]],
+    on_success: Callable[[A], Effect[B, E2, R2]],
+) -> Effect[B, E2, R | R2]: ...
+@overload
+def match_effect[A, E, B, E2 = Never, R = Never](
+    *,
+    on_failure: Callable[[E], Effect[B, E2, Never]],
+    on_success: Callable[[A], Effect[B, E2, Never]],
+) -> Callable[[Effect[A, E, R]], Effect[B, E2, R]]: ...
+@overload
+def match_effect[A, E, B, E2 = Never, R2 = Never, R = Never](
+    *,
+    on_failure: Callable[[E], Effect[B, E2, R2]],
+    on_success: Callable[[A], Effect[B, E2, R2]],
+) -> Callable[[Effect[A, E, R]], Effect[B, E2, R | R2]]: ...
+def match_effect(
+    eff: AnyEffect | None = None,
+    /,
+    *,
+    on_failure: Callable[[Any], Any],
+    on_success: Callable[[Any], Any],
+) -> Any:
+    if eff is None:
+
+        def apply(source: AnyEffect) -> AnyEffect:
+            return source.match_effect(on_failure=on_failure, on_success=on_success)
+
+        return apply
+    return eff.match_effect(on_failure=on_failure, on_success=on_success)
+
+
+@overload
+def match_cause_effect[A, E, B, E2 = Never, R = Never](
+    eff: Effect[A, E, R],
+    /,
+    *,
+    on_failure: Callable[[Cause[E]], Effect[B, E2, Never]],
+    on_success: Callable[[A], Effect[B, E2, Never]],
+) -> Effect[B, E2, R]: ...
+@overload
+def match_cause_effect[A, E, B, E2 = Never, R2 = Never, R = Never](
+    eff: Effect[A, E, R],
+    /,
+    *,
+    on_failure: Callable[[Cause[E]], Effect[B, E2, R2]],
+    on_success: Callable[[A], Effect[B, E2, R2]],
+) -> Effect[B, E2, R | R2]: ...
+@overload
+def match_cause_effect[A, E, B, E2 = Never, R = Never](
+    *,
+    on_failure: Callable[[Cause[E]], Effect[B, E2, Never]],
+    on_success: Callable[[A], Effect[B, E2, Never]],
+) -> Callable[[Effect[A, E, R]], Effect[B, E2, R]]: ...
+@overload
+def match_cause_effect[A, E, B, E2 = Never, R2 = Never, R = Never](
+    *,
+    on_failure: Callable[[Cause[E]], Effect[B, E2, R2]],
+    on_success: Callable[[A], Effect[B, E2, R2]],
+) -> Callable[[Effect[A, E, R]], Effect[B, E2, R | R2]]: ...
+def match_cause_effect(
+    eff: AnyEffect | None = None,
+    /,
+    *,
+    on_failure: Callable[[Any], Any],
+    on_success: Callable[[Any], Any],
+) -> Any:
+    if eff is None:
+
+        def apply(source: AnyEffect) -> AnyEffect:
+            return source.match_cause_effect(on_failure=on_failure, on_success=on_success)
+
+        return apply
+    return eff.match_cause_effect(on_failure=on_failure, on_success=on_success)
+
+
+@overload
+def ignore[R](eff: Effect[object, object, R], /) -> Effect[None, Never, R]: ...
+@overload
+def ignore[R]() -> Callable[[Effect[object, object, R]], Effect[None, Never, R]]: ...
+def ignore[R](
+    eff: Effect[object, object, R] | None = None, /
+) -> Effect[None, Never, R] | Callable[[Effect[object, object, R]], Effect[None, Never, R]]:
+    def apply(source: Effect[object, object, R]) -> Effect[None, Never, R]:
+        return source.ignore()
+
+    return apply if eff is None else eff.ignore()
 
 
 @final
@@ -1151,29 +1753,168 @@ class catch_cause[B, E2, R2]:
 
 
 @final
-class catch_tag[X, B, E2, R2]:
-    """eff.pipe(catch_tag(NotFound, lambda e: succeed(None))) removes NotFound from E."""
+class CatchTagCase(Generic[A_co, E_co, R_co]):
+    """A class and its handler, with the input type checked when the case is built."""
 
-    __slots__ = ("cls", "handler")
+    __slots__ = ("apply",)
 
-    def __init__(self, cls: type[X], handler: Callable[[X], Effect[B, E2, R2]]) -> None:
-        self.cls = cls
-        self.handler = handler
+    def __init__[X](
+        self,
+        classes: _TagClasses[X],
+        handler: Callable[[X], Effect[A_co, E_co, R_co]],
+    ) -> None:
+        def apply(error: object) -> Effect[A_co, E_co, R_co] | None:
+            return handler(error) if isinstance(error, classes) else None
 
-    # exact match first: matching `X | E` against plain `X` would leave E unsolved
-    @overload
-    def __call__[A, R](self, eff: Effect[A, X, R]) -> Effect[A | B, E2, R | R2]: ...
-    @overload
-    def __call__[A, E, R](self, eff: Effect[A, X | E, R]) -> Effect[A | B, E | E2, R | R2]: ...
-    def __call__(self, eff: AnyEffect) -> AnyEffect:
-        def on_err(cause: Cause[Any]) -> AnyEffect:
-            if not cause.defects:
-                failures = cause.failures
-                if failures and isinstance(failures[0], self.cls):
-                    return self.handler(failures[0])
-            return Failure(cause)
+        self.apply: Final[Callable[[object], Effect[A_co, E_co, R_co] | None]] = apply
 
-        return OnFailure(eff, on_err)
+
+class _CatchTag[B, E2, R2](Protocol):
+    def __call__[A, E, R](self, eff: Effect[A, E, R], /) -> Effect[A | B, E | E2, R | R2]: ...
+
+
+class _CatchSelected[E, B, E2, R2](Protocol):
+    def __call__[A, R](self, eff: Effect[A, E, R], /) -> Effect[A | B, E | E2, R | R2]: ...
+
+
+@overload
+def catch_tag[A, E, X, B, E2 = Never, R = Never](
+    eff: Effect[A, E, R],
+    classes: _TagClasses[X],
+    handler: Callable[[X], Effect[B, E2, Never]],
+    /,
+    *,
+    or_else: Callable[[E], Effect[B, E2, Never]] | None = None,
+) -> Effect[A | B, E | E2, R]: ...
+@overload
+def catch_tag[A, E, X, B, E2 = Never, R2 = Never, R = Never](
+    eff: Effect[A, E, R],
+    classes: _TagClasses[X],
+    handler: Callable[[X], Effect[B, E2, R2]],
+    /,
+    *,
+    or_else: Callable[[E], Effect[B, E2, R2]] | None = None,
+) -> Effect[A | B, E | E2, R | R2]: ...
+@overload
+def catch_tag[X, B, E2 = Never, R2 = Never](
+    cls: _TagClasses[X],
+    handler: Callable[[X], Effect[B, E2, R2]],
+    *,
+    or_else: None = None,
+) -> _CatchTag[B, E2, R2]: ...
+@overload
+def catch_tag[E, X, B, E2 = Never, R2 = Never](
+    cls: _TagClasses[X],
+    handler: Callable[[X], Effect[B, E2, R2]],
+    *,
+    or_else: Callable[[E], Effect[B, E2, R2]] | None,
+) -> _CatchSelected[E, B, E2, R2]: ...
+def catch_tag(cls: Any, handler: Any, f: Any = None, *, or_else: Any = None) -> Any:
+    """Match a class against the first recoverable error. A miss can retain the whole cause."""
+    if f is not None:
+        return cls.catch_tag(handler, f, or_else=or_else)
+
+    def apply(source: AnyEffect) -> AnyEffect:
+        return source.catch_tag(cls, handler, or_else=or_else)
+
+    return apply
+
+
+@overload
+def catch_if[A, E, X, B, E2 = Never, R = Never](
+    eff: Effect[A, E, R],
+    predicate: Callable[[E], TypeGuard[X]],
+    handler: Callable[[X], Effect[B, E2, Never]],
+    /,
+    *,
+    or_else: Callable[[E], Effect[B, E2, Never]] | None = None,
+) -> Effect[A | B, E | E2, R]: ...
+@overload
+def catch_if[A, E, X, B, E2 = Never, R2 = Never, R = Never](
+    eff: Effect[A, E, R],
+    predicate: Callable[[E], TypeGuard[X]],
+    handler: Callable[[X], Effect[B, E2, R2]],
+    /,
+    *,
+    or_else: Callable[[E], Effect[B, E2, R2]] | None = None,
+) -> Effect[A | B, E | E2, R | R2]: ...
+@overload
+def catch_if[A, E, B, E2 = Never, R = Never](
+    eff: Effect[A, E, R],
+    predicate: Callable[[E], bool],
+    handler: Callable[[E], Effect[B, E2, Never]],
+    /,
+    *,
+    or_else: Callable[[E], Effect[B, E2, Never]] | None = None,
+) -> Effect[A | B, E | E2, R]: ...
+@overload
+def catch_if[A, E, B, E2 = Never, R2 = Never, R = Never](
+    eff: Effect[A, E, R],
+    predicate: Callable[[E], bool],
+    handler: Callable[[E], Effect[B, E2, R2]],
+    /,
+    *,
+    or_else: Callable[[E], Effect[B, E2, R2]] | None = None,
+) -> Effect[A | B, E | E2, R | R2]: ...
+@overload
+def catch_if[E, X, B, E2 = Never, R2 = Never](
+    predicate: Callable[[E], TypeGuard[X]],
+    handler: Callable[[X], Effect[B, E2, R2]],
+    /,
+    *,
+    or_else: Callable[[E], Effect[B, E2, R2]] | None = None,
+) -> _CatchSelected[E, B, E2, R2]: ...
+@overload
+def catch_if[E, B, E2 = Never, R2 = Never](
+    predicate: Callable[[E], bool],
+    handler: Callable[[E], Effect[B, E2, R2]],
+    /,
+    *,
+    or_else: Callable[[E], Effect[B, E2, R2]] | None = None,
+) -> _CatchSelected[E, B, E2, R2]: ...
+def catch_if(first: Any, second: Any, handler: Any = None, /, *, or_else: Any = None) -> Any:
+    if handler is not None:
+        return first.catch_if(second, handler, or_else=or_else)
+
+    def apply(source: AnyEffect) -> AnyEffect:
+        return source.catch_if(first, second, or_else=or_else)
+
+    return apply
+
+
+@overload
+def catch_tags[A, E, B = Never, E2 = Never, R = Never](
+    eff: Effect[A, E, R],
+    /,
+    *cases: CatchTagCase[B, E2, Never],
+    or_else: Callable[[E], Effect[B, E2, Never]] | None = None,
+) -> Effect[A | B, E | E2, R]: ...
+@overload
+def catch_tags[A, E, B = Never, E2 = Never, R2 = Never, R = Never](
+    eff: Effect[A, E, R],
+    /,
+    *cases: CatchTagCase[B, E2, R2],
+    or_else: Callable[[E], Effect[B, E2, R2]] | None = None,
+) -> Effect[A | B, E | E2, R | R2]: ...
+@overload
+def catch_tags[B = Never, E2 = Never, R2 = Never](
+    *cases: CatchTagCase[B, E2, R2],
+    or_else: None = None,
+) -> _CatchTag[B, E2, R2]: ...
+@overload
+def catch_tags[E, B = Never, E2 = Never, R2 = Never](
+    *cases: CatchTagCase[B, E2, R2],
+    or_else: Callable[[E], Effect[B, E2, R2]] | None,
+) -> _CatchSelected[E, B, E2, R2]: ...
+def catch_tags(*args: Any, or_else: Any = None) -> Any:
+    eff: Any = args[0] if args else None
+    if args and isinstance(args[0], Effect):
+        return eff.catch_tags(*args[1:], or_else=or_else)
+
+    def apply(source: AnyEffect) -> AnyEffect:
+        return source.catch_tags(*args, or_else=or_else)
+
+    return apply
 
 
 @final
@@ -1227,7 +1968,7 @@ def on_interrupt[R2](f: Callable[[frozenset[int]], Effect[Any, Never, R2]]) -> o
 def _tap(eff: AnyEffect, f: Callable[[Any], AnyEffect] | AnyEffect) -> AnyEffect:
     def cont(a: Any) -> AnyEffect:
         tapped = f(a) if callable(f) else f
-        return OnSuccess(tapped, lambda _: Success(a))
+        return PureCont(tapped, lambda _: Success(a))  # succeedPayload, internal/effect.ts:1609
 
     return OnSuccess(eff, cont)
 
@@ -1271,3 +2012,58 @@ def gen[**P, A, E = Never, R = Never](
         return Suspend(lambda: GenFrame(f(*args, **kwargs)))
 
     return build
+
+
+type _FnBody[A, E, R] = Effect[A, E, R] | Do[A, E, R]
+
+
+class _FnDecorator(Protocol):
+    def __call__[**P, A, E, R](
+        self, body: Callable[P, _FnBody[A, E, R]], /
+    ) -> Callable[P, Effect[A, E, R]]: ...
+
+
+@overload
+def fn[**P, A, E = Never, R = Never](
+    body: Callable[P, _FnBody[A, E, R]], /
+) -> Callable[P, Effect[A, E, R]]: ...
+@overload
+def fn(body: str, /) -> _FnDecorator: ...
+def fn(body: Any, /) -> Any:
+    """Decorate a lazy effect function with call and definition frames (Effect.fn)."""
+    definition = _stack_site()
+    if isinstance(body, str):
+        def decorate[**P, A, E, R](
+            f: Callable[P, _FnBody[A, E, R]], /
+        ) -> Callable[P, Effect[A, E, R]]:
+            return _traced_fn(f, body, definition)
+
+        return decorate
+    return _traced_fn(body, "Effect.fn", definition)
+
+
+def _traced_fn[**P, A, E, R](
+    body: Callable[P, _FnBody[A, E, R]], name: str, definition: str
+) -> Callable[P, Effect[A, E, R]]:
+    definition_name = f"{name} (definition)"
+
+    @wraps(body)
+    def build(*args: P.args, **kwargs: P.kwargs) -> Effect[A, E, R]:
+        call = _stack_site()
+
+        def start() -> Effect[A, E, R]:
+            result = body(*args, **kwargs)
+            return result if isinstance(result, Effect) else GenFrame(result)
+
+        def with_frame(context: ContextMap) -> ContextMap:
+            parent = StackFrame(definition_name, definition, context.get(STACK_FRAME_KEY))
+            return {**context, STACK_FRAME_KEY: StackFrame(name, call, parent)}
+
+        return update_context(Suspend(start), with_frame)
+
+    return build
+
+
+def _stack_site() -> str:
+    # Skip this helper and its caller (fn or build). Store only formatted text.
+    return "".join(format_list(extract_stack(limit=3)[:-2])).rstrip()

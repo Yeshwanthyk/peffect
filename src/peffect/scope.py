@@ -9,9 +9,8 @@
 A finalizer added to a closed scope runs at once with the exit it closed with. A child made by
 ``Scope.fork`` closes with its parent and leaves the parent when it closes first.
 
-Effect v4: Scope.ts, internal/effect.ts:4024-4215 (scopeClose ... scoped). Upstream's
-``Scope.use`` (scopeUse) is not ported: on this Tag ``Scope().use()`` is the service lookup
-every Tag has, the same effect as ``scope``.
+Effect v4: Scope.ts, internal/effect.ts (scopeClose, scoped, scopeUse). Upstream's
+``Scope.use`` is ``use_scope`` here. ``Scope().use()`` reads the Scope service, like ``scope``.
 
 A ``"parallel"`` scope with several finalizers starts each one, newest first, in its own daemon
 fiber that inherits the closing fiber's mask, then waits for all of them; empty and
@@ -22,10 +21,10 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable, Generator
-from typing import Any, Final, Literal, Never, Protocol, final, overload
+from typing import Any, Final, Literal, Never, Protocol, cast, final, overload
 
 from .cause import Cause, Die, Fail, Interrupt
-from .context import Tag, provide
+from .context import Tag, TagBinding, provide
 from .core import (
     Effect,
     Exit,
@@ -39,7 +38,6 @@ from .core import (
     suspend,
     sync,
     uninterruptible,
-    update_context,
 )
 from .fiber import Fiber, await_all, fork_daemon, fork_in_owner, run_in_owner
 
@@ -328,26 +326,75 @@ class Scope(Tag[ScopeService], key="effect/Scope"):  # internal/effect.ts:4030
     @staticmethod
     def provide(scope: ScopeService) -> provide[Scope]:
         """provideScope: run an effect with this scope as its Scope service."""
-        return provide(Scope.context(scope))
+        return provide(ScopeBinding.context(scope))
 
 
-def run_in[A, E](fiber: Fiber[A, E], scope: ScopeService) -> Fiber[A, E]:
+class ScopeBinding(TagBinding[ScopeService, Scope]): ...
+
+
+class _RunIn(Protocol):
+    def __call__[A, E](self, fiber: Fiber[A, E], /) -> Fiber[A, E]: ...
+
+
+@overload
+def run_in[A, E](fiber: Fiber[A, E], scope: ScopeService) -> Fiber[A, E]: ...
+@overload
+def run_in(scope: ScopeService, /) -> _RunIn: ...
+def run_in[A, E](
+    fiber: Fiber[A, E] | ScopeService, scope: ScopeService | None = None
+) -> Fiber[A, E] | _RunIn:
     """Fiber.runIn: interrupt ``fiber`` when ``scope`` closes (at once if it has), and return
     it. Registering again makes it the newest finalizer. Does not wait for the fiber."""
+    if not isinstance(fiber, Fiber):
+        def apply[B, F](source: Fiber[B, F], /) -> Fiber[B, F]:
+            return run_in(source, fiber)
+
+        return apply
+    if scope is None:
+        raise TypeError("run_in requires a scope")
     return run_in_owner(fiber, _ScopeOwner(scope))
 
 
+class _ForkIn(Protocol):
+    def __call__[A, E, R](self, eff: Effect[A, E, R], /) -> Effect[Fiber[A, E], Never, R]: ...
+
+
+@overload
 def fork_in[A, E, R](
     eff: Effect[A, E, R],
     scope: ScopeService,
     *,
     start_immediately: bool = False,
     uninterruptible: bool | Literal["inherit"] = False,
-) -> Effect[Fiber[A, E], Never, R]:
+) -> Effect[Fiber[A, E], Never, R]: ...
+@overload
+def fork_in(
+    scope: ScopeService,
+    /,
+    *,
+    start_immediately: bool = False,
+    uninterruptible: bool | Literal["inherit"] = False,
+) -> _ForkIn: ...
+def fork_in[A, E, R](
+    eff: Effect[A, E, R] | ScopeService,
+    scope: ScopeService | None = None,
+    *,
+    start_immediately: bool = False,
+    uninterruptible: bool | Literal["inherit"] = False,
+) -> Effect[Fiber[A, E], Never, R] | _ForkIn:
     """Effect.forkIn: run ``eff`` in a daemon fiber that ``scope`` interrupts when it closes.
     On a closed scope the work never runs and the fiber is interrupted."""
+    if scope is None:
+        owner = cast(ScopeService, eff)
+
+        def apply[B, F, S](source: Effect[B, F, S], /) -> Effect[Fiber[B, F], Never, S]:
+            return fork_in(
+                source, owner, start_immediately=start_immediately, uninterruptible=uninterruptible
+            )
+
+        return apply
     return fork_in_owner(
-        eff,
+        cast(Effect[A, E, R], eff),
         _ScopeOwner(scope),
         start_immediately=start_immediately,
         uninterruptible=uninterruptible,
@@ -358,14 +405,40 @@ scope: Effect[ScopeService, Never, Scope] = Scope().use()
 """Effect.scope: the Scope service in context (internal/effect.ts:4192)."""
 
 
+class _ForkScoped(Protocol):
+    def __call__[A, E, R](
+        self, eff: Effect[A, E, R], /
+    ) -> Effect[Fiber[A, E], Never, R | Scope]: ...
+
+
+@overload
 def fork_scoped[A, E, R](
     eff: Effect[A, E, R],
     *,
     start_immediately: bool = False,
     uninterruptible: bool | Literal["inherit"] = False,
-) -> Effect[Fiber[A, E], Never, R | Scope]:
+) -> Effect[Fiber[A, E], Never, R | Scope]: ...
+@overload
+def fork_scoped(
+    *,
+    start_immediately: bool = False,
+    uninterruptible: bool | Literal["inherit"] = False,
+) -> _ForkScoped: ...
+def fork_scoped[A, E, R](
+    eff: Effect[A, E, R] | None = None,
+    *,
+    start_immediately: bool = False,
+    uninterruptible: bool | Literal["inherit"] = False,
+) -> Effect[Fiber[A, E], Never, R | Scope] | _ForkScoped:
     """Effect.forkScoped: ``fork_in`` the Scope in context (internal/effect.ts:5742-5765). The
     fiber outlives the fiber that forked it and is interrupted when that Scope closes."""
+    if eff is None:
+        def apply[B, F, S](source: Effect[B, F, S], /) -> Effect[Fiber[B, F], Never, S | Scope]:
+            return fork_scoped(
+                source, start_immediately=start_immediately, uninterruptible=uninterruptible
+            )
+
+        return apply
     return scope.flat_map(
         lambda s: fork_in(
             eff, s, start_immediately=start_immediately, uninterruptible=uninterruptible
@@ -373,7 +446,55 @@ def fork_scoped[A, E, R](
     )
 
 
-# exact match first, as context.provide: matching `Scope | R` against `Scope` leaves R unsolved
+@final
+class _UseScope:
+    """Bind the scope before checking the body effect's service requirements."""
+
+    __slots__ = ("scope",)
+
+    def __init__(self, scope: Closeable) -> None:
+        self.scope = scope
+
+    @overload
+    def __call__[A, E](self, eff: Effect[A, E, Scope], /) -> Effect[A, E, Never]: ...
+    @overload
+    def __call__[A, E, R](self, eff: Effect[A, E, Scope | R], /) -> Effect[A, E, R]: ...
+    def __call__[A, E, R](self, eff: Effect[A, E, Scope | R], /) -> Effect[A, E, R]:
+        scope = self.scope
+        return on_exit(lambda ex: _void_if_none(Scope.close_unsafe(scope, ex)))(
+            Scope.provide(scope)(eff)
+        )
+
+
+# Exact match first, as context.provide: matching `Scope | R` against `Scope` leaves R unsolved.
+@overload
+def use_scope(scope: Closeable, /) -> _UseScope: ...
+@overload
+def use_scope[A, E](scope: Closeable, eff: Effect[A, E, Scope], /) -> Effect[A, E, Never]: ...
+@overload
+def use_scope[A, E, R](scope: Closeable, eff: Effect[A, E, Scope | R], /) -> Effect[A, E, R]: ...
+@overload
+def use_scope[A, E](eff: Effect[A, E, Scope], scope: Closeable, /) -> Effect[A, E, Never]: ...
+@overload
+def use_scope[A, E, R](eff: Effect[A, E, Scope | R], scope: Closeable, /) -> Effect[A, E, R]: ...
+def use_scope(
+    first: Closeable | Effect[Any, Any, Any],
+    second: Closeable | Effect[Any, Any, Any] | None = None,
+    /,
+) -> Effect[Any, Any, Any] | _UseScope:
+    """Provide and close a scope using the body's exit after restoring the outer context."""
+    if isinstance(first, Closeable):
+        apply = _UseScope(first)
+        if second is None:
+            return apply
+        if isinstance(second, Closeable):
+            raise TypeError("use_scope requires an effect")
+        return apply(second)
+    if not isinstance(second, Closeable):
+        raise TypeError("use_scope requires a closeable scope")
+    return _UseScope(second)(first)
+
+
 @overload
 def scoped[A, E](eff: Effect[A, E, Scope]) -> Effect[A, E, Never]: ...
 @overload
@@ -383,13 +504,7 @@ def scoped(eff: Effect[Any, Any, Any]) -> Effect[Any, Any, Any]:
 
     Effect v4 scoped (:4204-4215) installs the Scope and its exit handler in one step; here the
     handler (``on_exit``) is in place before the context changes, and the context goes back
-    (update_context's frame) before the scope closes, so finalizers run without the Scope.
+    before the scope closes, so finalizers see the previous context.
     """
 
-    def install() -> Effect[Any, Any, Any]:
-        s = Scope.make_unsafe()
-        return on_exit(lambda ex: _void_if_none(Scope.close_unsafe(s, ex)))(
-            update_context(eff, lambda old: {**old, Scope.key: s})
-        )
-
-    return suspend(install)
+    return suspend(lambda: use_scope(Scope.make_unsafe(), eff))

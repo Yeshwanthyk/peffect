@@ -48,6 +48,7 @@ from peffect import (
     Scope,
     Success,
     Tag,
+    TagBinding,
     add_finalizer,
     die,
     ensuring,
@@ -75,6 +76,9 @@ VOID = succeed(None)
 
 
 class Str(Tag[str], key="string"): ...
+
+
+class StrBinding(TagBinding[str, Str]): ...
 
 
 def kind(f: Fiber[Any, Any] | None) -> str:
@@ -148,7 +152,7 @@ async def test_memoizes_the_layer_build():
 
 async def test_provides_context():
     """ManagedRuntime.test.ts:18."""
-    rt = ManagedRuntime.make(Layer.succeed(Str, "test"))
+    rt = ManagedRuntime.make(Layer.succeed(StrBinding, "test"))
     result = await rt.run(Str().use())
     await rt.dispose()
     assert result == "test"
@@ -169,12 +173,12 @@ async def test_allows_sharing_a_memo_map():
 
 def test_can_be_built_synchronously():
     """ManagedRuntime.test.ts:41. Harness adaptation: peffect has no runSync, so the root fiber's
-    synchronous first slice stands in; no event loop is running, so nothing async could finish."""
-    rt = ManagedRuntime.make(Layer.succeed(Str, "test"))
+    synchronous first slice stands in; no event loop is running, so nothing async could finish.
+    `Context.get(services, tag)` (:46) is `Str.get(services)`."""
+    rt = ManagedRuntime.make(Layer.succeed(StrBinding, "test"))
     services = run_fork(rt.context_effect).exit
     assert isinstance(services, Success)
-    read = run_fork(provide(services.value)(Str().use())).exit
-    assert isinstance(read, Success) and read.value == "test"
+    assert Str.get(services.value) == "test"
 
 
 async def test_supports_async_with():

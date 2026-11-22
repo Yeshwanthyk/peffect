@@ -1,0 +1,1828 @@
+# Parity ledger: dispositions for docs/parity/inventory.jsonl rows.
+# Checked by scripts/check_parity_inventory.py; read docs/PARITY_LEDGER.md first.
+#
+# [modules."<Upstream module>"] maps an upstream module (relative to
+# vendor/effect-v4/packages/effect/src) to the Python modules searched for counterparts.
+#   default: status for rows without an explicit [rows] entry. Only "required" (in scope,
+#     unaudited) or "missing" (allowed only when python = [], i.e. no Python port exists).
+#     A newly extracted export therefore never inherits implemented status.
+#   upstream_tests: paths under vendor/effect-v4/packages/effect.
+#
+# [rows."<inventory key>"]: an audited disposition.
+#   status: required | implemented | partial | missing | adaptation-proposed |
+#           adaptation-accepted | decision-needed
+#   python: ["peffect.module:Name" or "peffect.module:Class.member"], resolved by AST
+#   evidence: ["tests/file.py::test_name", "path#token"], resolved structurally only
+#   note: the gap, mapping or reason; required for partial/missing/adaptation-*
+#   decision: "D1".."D6" from docs/PARITY_PLAN.md for decision-needed
+#   accepted: where the user accepted an adaptation (adaptation-accepted only)
+
+pin = "289a53f7b1fc40049219c6e69022db2fb859c356"
+
+[modules."Effect"]
+python = ["peffect.core", "peffect.resources", "peffect.timeout", "peffect.retry", "peffect.logger", "peffect.clock", "peffect.scope", "peffect.context", "peffect.fiber"]
+default = "required"
+upstream_tests = ["test/Effect.test.ts", "test/EffectEager.test.ts", "test/EffectKeepAlive.test.ts"]
+
+[modules."Exit"]
+python = ["peffect.core", "peffect.exit"]
+default = "required"
+upstream_tests = ["test/Exit.test.ts"]
+
+[modules."Cause"]
+python = ["peffect.cause"]
+default = "required"
+upstream_tests = ["test/Cause.test.ts", "test/CauseMapAnnotations.test.ts"]
+
+[modules."Fiber"]
+python = ["peffect.fiber", "peffect.core"]
+default = "required"
+upstream_tests = ["test/Fiber.test.ts"]
+
+[modules."Scheduler"]
+python = ["peffect.scheduler"]
+default = "required"
+upstream_tests = ["test/Scheduler.test.ts"]
+
+[modules."Context"]
+python = ["peffect.context"]
+default = "required"
+upstream_tests = ["test/Context.test.ts"]
+
+[modules."Option"]
+python = ["peffect.option"]
+default = "required"
+upstream_tests = ["test/Option.test.ts"]
+
+[modules."Result"]
+python = ["peffect.result"]
+default = "required"
+upstream_tests = ["test/Result.test.ts"]
+note = "Option prerequisite; the initial value slice does not establish parity for the remaining Result APIs."
+
+[modules."Filter"]
+python = []
+default = "missing"
+upstream_tests = []
+note = "Option.filter_map accepts an inline callable returning Result; the Filter module is not ported."
+
+[modules."Duration"]
+python = ["peffect.duration"]
+default = "required"
+upstream_tests = ["test/Duration.test.ts"]
+
+[modules."Clock"]
+python = ["peffect.clock"]
+default = "required"
+upstream_tests = ["test/Clock.test.ts"]
+
+[modules."Console"]
+python = ["peffect.console"]
+default = "required"
+upstream_tests = []
+
+[modules."testing/TestClock"]
+python = ["peffect.testing._clock"]
+default = "required"
+upstream_tests = ["test/TestClock.test.ts"]
+
+[modules."testing/TestConsole"]
+python = ["peffect.testing._console"]
+default = "required"
+upstream_tests = []
+
+[modules."Scope"]
+python = ["peffect.scope"]
+default = "required"
+upstream_tests = ["test/Scope.test.ts"]
+
+[modules."Ref"]
+python = ["peffect.ref"]
+default = "required"
+upstream_tests = ["test/Ref.test.ts"]
+
+[modules."SynchronizedRef"]
+python = ["peffect.synchronized_ref"]
+default = "required"
+upstream_tests = ["test/SynchronizedRef.test.ts", "test/SynchronizedRef.modifySomeEffect.test.ts"]
+
+[modules."Deferred"]
+python = ["peffect.deferred"]
+default = "required"
+upstream_tests = ["test/Deferred.test.ts"]
+
+[modules."Latch"]
+python = ["peffect.latch"]
+default = "required"
+upstream_tests = ["test/Latch.test.ts"]
+
+[modules."Semaphore"]
+python = ["peffect.semaphore"]
+default = "required"
+upstream_tests = ["test/Semaphore.test.ts"]
+
+[modules."Queue"]
+python = ["peffect.queue"]
+default = "required"
+upstream_tests = ["test/Queue.test.ts"]
+
+[modules."Layer"]
+python = ["peffect.layer"]
+default = "required"
+upstream_tests = ["test/Layer.test.ts"]
+
+[modules."ManagedRuntime"]
+python = ["peffect.managed_runtime"]
+default = "required"
+upstream_tests = ["test/ManagedRuntime.test.ts"]
+
+[modules."Schedule"]
+python = ["peffect.schedule"]
+default = "required"
+upstream_tests = ["test/Schedule.test.ts"]
+
+[modules."Cache"]
+python = ["peffect.cache"]
+default = "required"
+upstream_tests = ["test/Cache.test.ts"]
+
+[modules."Pull"]
+python = ["peffect.pull"]
+default = "required"
+upstream_tests = ["test/Pull.test.ts"]
+
+[modules."Logger"]
+python = ["peffect.logger"]
+default = "required"
+upstream_tests = ["test/Logger.test.ts"]
+
+[modules."Random"]
+python = []
+default = "missing"
+upstream_tests = ["test/Random.test.ts"]
+note = "No Python module; PARITY_PLAN names it as not implemented."
+
+[modules."Config"]
+python = []
+default = "missing"
+upstream_tests = ["test/Config.test.ts"]
+note = "No Python module; PARITY_PLAN names it as not implemented."
+
+[modules."ConfigProvider"]
+python = []
+default = "missing"
+upstream_tests = ["test/ConfigProvider.test.ts"]
+note = "No Python module; PARITY_PLAN names it as not implemented."
+
+[modules."FiberSet"]
+python = []
+default = "missing"
+upstream_tests = ["test/FiberSet.test.ts", "test/FiberSetRuntimePropagation.test.ts"]
+note = "No Python module; PARITY_PLAN names it as not implemented."
+
+[modules."FiberMap"]
+python = []
+default = "missing"
+upstream_tests = ["test/FiberMap.test.ts"]
+note = "No Python module; PARITY_PLAN names it as not implemented."
+
+[modules."PubSub"]
+python = []
+default = "missing"
+upstream_tests = ["test/PubSub.test.ts"]
+note = "No Python module; PARITY_PLAN names it as not implemented."
+
+[modules."Channel"]
+python = []
+default = "missing"
+upstream_tests = ["test/Channel.test.ts"]
+note = "No Python module; PARITY_PLAN names it as not implemented."
+
+[modules."Stream"]
+python = []
+default = "missing"
+upstream_tests = ["test/Stream.test.ts"]
+note = "No Python module; PARITY_PLAN names it as not implemented."
+
+[modules."Sink"]
+python = []
+default = "missing"
+upstream_tests = ["test/Sink.test.ts"]
+note = "No Python module; PARITY_PLAN names it as not implemented."
+
+[modules."Tracer"]
+python = []
+default = "missing"
+upstream_tests = ["test/Tracer.test.ts"]
+note = "No Python module; PARITY_PLAN names it as not implemented."
+
+[modules."Metric"]
+python = []
+default = "missing"
+upstream_tests = ["test/Metric.test.ts"]
+note = "No Python module; PARITY_PLAN names it as not implemented."
+
+# ---------------------------------------------------------------- audited: Deferred
+# Read: vendor Deferred.ts (inventory rows), src/peffect/deferred.py, tests/test_deferred_upstream.py.
+
+[rows."Deferred:Deferred"]
+status = "adaptation-proposed"
+python = ["peffect.deferred:Deferred"]
+note = "TS interface -> @final class Deferred[A, E]; A and E are invariant on both sides. Fields only, no Pipeable."
+
+[rows."Deferred:Deferred#[Deferred.TypeId]"]
+status = "decision-needed"
+decision = "D6"
+note = "TS brand symbol. Its observable use is isDeferred, which is missing."
+
+[rows."Deferred:Deferred#pipe"]
+status = "decision-needed"
+decision = "D6"
+note = "Inherited Pipeable.pipe on a data value. Python Deferred has no pipe method."
+
+[rows."Deferred:Deferred#resumes"]
+status = "implemented"
+python = ["peffect.deferred:Deferred.resumes"]
+evidence = ["tests/test_deferred_upstream.py::test_interrupting_a_suspended_waiter_removes_it"]
+note = "Public field as upstream; white-box test inspects waiter registration and removal."
+
+[rows."Deferred:Deferred#effect"]
+status = "implemented"
+python = ["peffect.deferred:Deferred.effect"]
+evidence = ["tests/test_deferred_upstream.py::test_source_stored_completion_is_lazy_and_re_evaluated_by_each_await"]
+note = "Public field holding the stored completion effect, as upstream."
+
+[rows."Deferred:Deferred.Variance"]
+status = "decision-needed"
+decision = "D6"
+note = "TS-only variance marker. Python declares invariance through class type parameters."
+
+[rows."Deferred:Deferred.Variance#[Deferred.TypeId]"]
+status = "decision-needed"
+decision = "D6"
+note = "TS-only variance marker member."
+
+[rows."Deferred:make"]
+status = "implemented"
+python = ["peffect.deferred:Deferred.make"]
+evidence = ["tests/test_deferred_upstream.py::test_succeed_should_propagate_the_value"]
+note = "Classmethod on a specialized class: Deferred[int, Never].make()."
+
+[rows."Deferred:makeUnsafe"]
+status = "implemented"
+python = ["peffect.deferred:Deferred.make_unsafe"]
+evidence = ["tests/test_deferred_upstream.py::test_source_done_unsafe_first_completion_wins_and_clears_before_notifying"]
+
+[rows."Deferred:await"]
+status = "implemented"
+python = ["peffect.deferred:Deferred.await_"]
+evidence = [
+  "tests/test_deferred_upstream.py::test_succeed_should_propagate_the_value",
+  "tests/test_deferred_upstream.py::test_source_stored_completion_is_lazy_and_re_evaluated_by_each_await",
+]
+note = "await is a Python keyword: trailing underscore."
+
+[rows."Deferred:doneUnsafe"]
+status = "implemented"
+python = ["peffect.deferred:Deferred.done_unsafe"]
+evidence = ["tests/test_deferred_upstream.py::test_source_done_unsafe_first_completion_wins_and_clears_before_notifying"]
+
+[rows."Deferred:interrupt"]
+status = "implemented"
+python = ["peffect.deferred:Deferred.interrupt"]
+evidence = ["tests/test_deferred_upstream.py::test_source_interrupt_records_the_completing_fibers_id"]
+
+[rows."Deferred:succeed"]
+status = "adaptation-proposed"
+python = ["peffect.deferred:Deferred.succeed"]
+evidence = ["tests/test_deferred_upstream.py::test_succeed_should_propagate_the_value"]
+note = "Upstream is dual. Python has only the data-first method; the data-last (pipeable) form has no counterpart."
+decision = "D6"
+
+[rows."Deferred:fail"]
+status = "adaptation-proposed"
+python = ["peffect.deferred:Deferred.fail"]
+evidence = ["tests/test_deferred_upstream.py::test_fail_should_propagate_the_failure"]
+note = "Upstream is dual. Python has only the data-first method; the data-last form has no counterpart."
+decision = "D6"
+
+[rows."Deferred:interruptWith"]
+status = "adaptation-proposed"
+python = ["peffect.deferred:Deferred.interrupt_with"]
+evidence = ["tests/test_deferred_upstream.py::test_interrupt_should_propagate_the_interruption"]
+note = "Upstream is dual and takes a numeric fiber id. Python has the data-first method with an int id only."
+decision = "D6"
+
+[rows."Deferred:done"]
+status = "partial"
+python = ["peffect.deferred:Deferred.done"]
+evidence = ["tests/test_deferred_upstream.py::test_done_with_an_interrupt_cause_resumes_every_suspended_waiter"]
+note = "Upstream done is a public alias of completeWith (inventory binding alias:completeWith) and accepts any Effect<A, E>. Python done accepts only an Exit, so storing a lazy effect is not expressible through it."
+
+[rows."Deferred:complete"]
+status = "missing"
+note = "Not defined in src/peffect/deferred.py (AST), and its docstring lists complete as not ported. complete evaluates the effect once; completeWith stores it."
+
+[rows."Deferred:completeWith"]
+status = "missing"
+note = "Not defined in src/peffect/deferred.py; done_unsafe is the closest primitive. Docstring lists it as not ported."
+
+[rows."Deferred:die"]
+status = "missing"
+note = "Not defined in src/peffect/deferred.py."
+
+[rows."Deferred:dieSync"]
+status = "missing"
+note = "Not defined in src/peffect/deferred.py."
+
+[rows."Deferred:failCause"]
+status = "missing"
+note = "Not defined in src/peffect/deferred.py; done(Failure(cause)) covers the Exit case only."
+
+[rows."Deferred:failCauseSync"]
+status = "missing"
+note = "Not defined in src/peffect/deferred.py."
+
+[rows."Deferred:failSync"]
+status = "missing"
+note = "Not defined in src/peffect/deferred.py."
+
+[rows."Deferred:sync"]
+status = "missing"
+note = "Not defined in src/peffect/deferred.py."
+
+[rows."Deferred:into"]
+status = "missing"
+note = "Not defined in src/peffect/deferred.py. into runs an effect and publishes its exit to the Deferred."
+
+[rows."Deferred:isDeferred"]
+status = "missing"
+note = "Not defined. isinstance(x, Deferred) is a likely Python equivalent but is not recorded or tested as one."
+
+[rows."Deferred:isDone"]
+status = "missing"
+note = "Not defined in src/peffect/deferred.py (polling family)."
+
+[rows."Deferred:isDoneUnsafe"]
+status = "missing"
+note = "Not defined in src/peffect/deferred.py (polling family)."
+
+[rows."Deferred:poll"]
+status = "missing"
+note = "Not defined in src/peffect/deferred.py (polling family)."
+
+# ---------------------------------------------------------------- audited: Cache
+# Read: vendor Cache.ts rows, src/peffect/cache.py (its docstring lists the ported subset), tests/test_cache.py.
+
+[rows."Cache:Cache"]
+status = "adaptation-proposed"
+python = ["peffect.cache:Cache"]
+note = "TS interface -> class Cache[K, A, E]; built only by make. Interface members (capacity, lookup, timeToLive, map) are not audited here."
+
+[rows."Cache:make"]
+status = "partial"
+python = ["peffect.cache:Cache.make"]
+evidence = [
+  "tests/test_cache.py::test_fixed_ttl_expires_entries",
+  "tests/test_cache.py::test_lru_eviction_by_insertion_and_access_order",
+  "tests/test_cache.py::test_infinite_capacity",
+]
+note = "Options lookup, capacity and timeToLive are ported (time_to_live). requireServicesAt (\"lookup\" mode) is not, per the cache.py docstring."
+
+[rows."Cache:get"]
+status = "adaptation-proposed"
+python = ["peffect.cache:Cache.get"]
+evidence = [
+  "tests/test_cache.py::test_hits_reuse_one_lookup_per_key",
+  "tests/test_cache.py::test_concurrent_gets_of_one_key_run_one_lookup",
+  "tests/test_cache.py::test_failures_are_cached_and_shared",
+]
+note = "Upstream is dual. The Python method covers the data-first form; the evidence shows that instance behavior only. The data-last (pipeable) form has no counterpart, pending D6."
+decision = "D6"
+
+[rows."Cache:getOption"]
+status = "adaptation-proposed"
+python = ["peffect.cache:Cache.get_option"]
+evidence = ["tests/test_cache.py::test_get_option_and_get_success_never_look_up"]
+note = "Upstream is dual. The Python method covers the data-first form; the evidence shows that instance behavior only. The data-last (pipeable) form has no counterpart, pending D6."
+decision = "D6"
+
+[rows."Cache:getSuccess"]
+status = "adaptation-proposed"
+python = ["peffect.cache:Cache.get_success"]
+evidence = ["tests/test_cache.py::test_get_option_and_get_success_never_look_up"]
+note = "Upstream is dual. The Python method covers the data-first form; the evidence shows that instance behavior only. The data-last (pipeable) form has no counterpart, pending D6."
+decision = "D6"
+
+[rows."Cache:has"]
+status = "adaptation-proposed"
+python = ["peffect.cache:Cache.has"]
+evidence = ["tests/test_cache.py::test_has_does_not_touch_lru_order"]
+note = "Upstream is dual. The Python method covers the data-first form; the evidence shows that instance behavior only. The data-last (pipeable) form has no counterpart, pending D6."
+decision = "D6"
+
+[rows."Cache:set"]
+status = "adaptation-proposed"
+python = ["peffect.cache:Cache.set"]
+evidence = ["tests/test_cache.py::test_set_invalidate_invalidate_all_size_keys", "tests/test_cache.py::test_set_with_zero_ttl_removes_the_key"]
+note = "Upstream is dual. The Python method covers the data-first form; the evidence shows that instance behavior only. The data-last (pipeable) form has no counterpart, pending D6."
+decision = "D6"
+
+[rows."Cache:invalidate"]
+status = "adaptation-proposed"
+python = ["peffect.cache:Cache.invalidate"]
+evidence = ["tests/test_cache.py::test_set_invalidate_invalidate_all_size_keys", "tests/test_cache.py::test_invalidate_during_lookup_starts_a_new_generation"]
+note = "Upstream is dual. The Python method covers the data-first form; the evidence shows that instance behavior only. The data-last (pipeable) form has no counterpart, pending D6."
+decision = "D6"
+
+[rows."Cache:invalidateAll"]
+status = "implemented"
+python = ["peffect.cache:Cache.invalidate_all"]
+evidence = ["tests/test_cache.py::test_set_invalidate_invalidate_all_size_keys"]
+
+[rows."Cache:size"]
+status = "implemented"
+python = ["peffect.cache:Cache.size"]
+evidence = ["tests/test_cache.py::test_keys_prunes_expired_entries_but_size_counts_them"]
+
+[rows."Cache:keys"]
+status = "implemented"
+python = ["peffect.cache:Cache.keys"]
+evidence = ["tests/test_cache.py::test_keys_prunes_expired_entries_but_size_counts_them"]
+
+[rows."Cache:makeWith"]
+status = "missing"
+note = "Exit- and key-dependent TTL constructor. Listed as not ported in the cache.py docstring; not defined."
+
+[rows."Cache:refresh"]
+status = "missing"
+note = "Not defined; listed as not ported in the cache.py docstring."
+
+[rows."Cache:invalidateWhen"]
+status = "missing"
+note = "Not defined; listed as not ported in the cache.py docstring."
+
+[rows."Cache:values"]
+status = "missing"
+note = "Not defined; listed as not ported in the cache.py docstring."
+
+[rows."Cache:entries"]
+status = "missing"
+note = "Not defined; listed as not ported in the cache.py docstring."
+
+[rows."Cache:Entry"]
+status = "missing"
+note = "Public Entry type is not ported. peffect.cache._Entry is private and is not a counterpart."
+
+# ---------------------------------------------------------------- audited: known recovery mismatch (P01)
+
+[rows."Effect:catch"]
+status = "partial"
+python = ["peffect.core:catch_all"]
+evidence = ["tests/test_core_call_forms.py", "typetests/core_call_forms.py", "tests/test_effect_composition_parity.py"]
+note = "P01 fixes mixed-cause defect election, with method and pipeable recovery tested against the pinned vendor. Full overload/adaptation audit remains open; this row is not a complete parity claim. Method/data-last call forms now have live vendor and exact-channel coverage; retained source E is deliberate for filtered recovery. This does not establish every upstream overload or option."
+
+[rows."Effect:catchTag"]
+status = "partial"
+python = ["peffect.core:catch_tag"]
+evidence = ["tests/test_core_call_forms.py", "typetests/core_call_forms.py", "tests/test_effect_composition_parity.py"]
+note = "Runtime method and data-last forms are compared with the pinned vendor. Curried inputs require nominal Effect values; structural lookalikes are rejected. Broad prebound callbacks can widen E while A and R stay exact; data-first calls preserve the tested source error type. This inference gap remains open, not accepted as full overload parity. Filtered recovery retains source E because unmatched failures can survive; Python class dispatch remains an adaptation."
+
+[rows."Option:none"]
+status = "partial"
+python = ["peffect.option:none"]
+evidence = ["tests/test_option.py::test_option_matches_the_pinned_vendor", "typetests/option.py"]
+note = "Data-first path tested in S1. Full overload and representation audit remains open: D6 call forms, null/undefined and nested raw-null distinctions, Python equality/hash semantics and refinement signatures are not accepted adaptations."
+
+[rows."Option:some"]
+status = "partial"
+python = ["peffect.option:some"]
+evidence = ["tests/test_option.py::test_option_matches_the_pinned_vendor", "typetests/option.py"]
+note = "Data-first path tested in S1. Full overload and representation audit remains open: D6 call forms, null/undefined and nested raw-null distinctions, Python equality/hash semantics and refinement signatures are not accepted adaptations."
+
+[rows."Option:isNone"]
+status = "partial"
+python = ["peffect.option:is_none"]
+evidence = ["tests/test_option.py::test_option_matches_the_pinned_vendor", "typetests/option.py"]
+note = "Data-first path tested in S1. Full overload and representation audit remains open: D6 call forms, null/undefined and nested raw-null distinctions, Python equality/hash semantics and refinement signatures are not accepted adaptations."
+
+[rows."Option:isSome"]
+status = "partial"
+python = ["peffect.option:is_some"]
+evidence = ["tests/test_option.py::test_option_matches_the_pinned_vendor", "typetests/option.py"]
+note = "Data-first path tested in S1. Full overload and representation audit remains open: D6 call forms, null/undefined and nested raw-null distinctions, Python equality/hash semantics and refinement signatures are not accepted adaptations."
+
+[rows."Option:isOption"]
+status = "partial"
+python = ["peffect.option:is_option"]
+evidence = ["tests/test_option.py::test_option_matches_the_pinned_vendor", "typetests/option.py"]
+note = "Data-first path tested in S1. Full overload and representation audit remains open: D6 call forms, null/undefined and nested raw-null distinctions, Python equality/hash semantics and refinement signatures are not accepted adaptations."
+
+[rows."Option:fromNullishOr"]
+status = "partial"
+python = ["peffect.option:from_nullish_or"]
+evidence = ["tests/test_option.py::test_option_matches_the_pinned_vendor", "typetests/option.py"]
+note = "Data-first path tested in S1. Full overload and representation audit remains open: D6 call forms, null/undefined and nested raw-null distinctions, Python equality/hash semantics and refinement signatures are not accepted adaptations."
+
+[rows."Option:match"]
+status = "partial"
+python = ["peffect.option:match"]
+evidence = ["tests/test_option.py::test_option_matches_the_pinned_vendor", "typetests/option.py"]
+note = "Data-first path tested in S1. Full overload and representation audit remains open: D6 call forms, null/undefined and nested raw-null distinctions, Python equality/hash semantics and refinement signatures are not accepted adaptations."
+
+[rows."Option:getOrElse"]
+status = "partial"
+python = ["peffect.option:get_or_else"]
+evidence = ["tests/test_option.py::test_option_matches_the_pinned_vendor", "typetests/option.py"]
+note = "Data-first path tested in S1. Full overload and representation audit remains open: D6 call forms, null/undefined and nested raw-null distinctions, Python equality/hash semantics and refinement signatures are not accepted adaptations."
+
+[rows."Option:getOrThrow"]
+status = "partial"
+python = ["peffect.option:get_or_throw"]
+evidence = ["tests/test_option.py::test_option_matches_the_pinned_vendor", "typetests/option.py"]
+note = "Data-first path tested in S1. Full overload and representation audit remains open: D6 call forms, null/undefined and nested raw-null distinctions, Python equality/hash semantics and refinement signatures are not accepted adaptations."
+
+[rows."Option:getOrThrowWith"]
+status = "partial"
+python = ["peffect.option:get_or_throw_with"]
+evidence = ["tests/test_option.py::test_option_matches_the_pinned_vendor", "typetests/option.py"]
+note = "Data-first path tested in S1. Full overload and representation audit remains open: D6 call forms, null/undefined and nested raw-null distinctions, Python equality/hash semantics and refinement signatures are not accepted adaptations."
+
+[rows."Option:toArray"]
+status = "partial"
+python = ["peffect.option:to_array"]
+evidence = ["tests/test_option.py::test_option_matches_the_pinned_vendor", "typetests/option.py"]
+note = "Data-first path tested in S1. Full overload and representation audit remains open: D6 call forms, null/undefined and nested raw-null distinctions, Python equality/hash semantics and refinement signatures are not accepted adaptations."
+
+[rows."Option:contains"]
+status = "partial"
+python = ["peffect.option:contains"]
+evidence = ["tests/test_option.py::test_option_matches_the_pinned_vendor", "typetests/option.py"]
+note = "Data-first path tested in S1. Full overload and representation audit remains open: D6 call forms, null/undefined and nested raw-null distinctions, Python equality/hash semantics and refinement signatures are not accepted adaptations."
+
+[rows."Option:exists"]
+status = "partial"
+python = ["peffect.option:exists"]
+evidence = ["tests/test_option.py::test_option_matches_the_pinned_vendor", "typetests/option.py"]
+note = "Data-first path tested in S1. Full overload and representation audit remains open: D6 call forms, null/undefined and nested raw-null distinctions, Python equality/hash semantics and refinement signatures are not accepted adaptations."
+
+[rows."Option:map"]
+status = "partial"
+python = ["peffect.option:map"]
+evidence = ["tests/test_option.py::test_option_matches_the_pinned_vendor", "typetests/option.py"]
+note = "Data-first path tested in S1. Full overload and representation audit remains open: D6 call forms, null/undefined and nested raw-null distinctions, Python equality/hash semantics and refinement signatures are not accepted adaptations."
+
+[rows."Option:flatMap"]
+status = "partial"
+python = ["peffect.option:flat_map"]
+evidence = ["tests/test_option.py::test_option_matches_the_pinned_vendor", "typetests/option.py"]
+note = "Data-first path tested in S1. Full overload and representation audit remains open: D6 call forms, null/undefined and nested raw-null distinctions, Python equality/hash semantics and refinement signatures are not accepted adaptations."
+
+[rows."Option:flatten"]
+status = "partial"
+python = ["peffect.option:flatten"]
+evidence = ["tests/test_option.py::test_option_matches_the_pinned_vendor", "typetests/option.py"]
+note = "Data-first path tested in S1. Full overload and representation audit remains open: D6 call forms, null/undefined and nested raw-null distinctions, Python equality/hash semantics and refinement signatures are not accepted adaptations."
+
+[rows."Option:filter"]
+status = "partial"
+python = ["peffect.option:filter"]
+evidence = ["tests/test_option.py::test_option_matches_the_pinned_vendor", "typetests/option.py"]
+note = "Data-first path tested in S1. Full overload and representation audit remains open: D6 call forms, null/undefined and nested raw-null distinctions, Python equality/hash semantics and refinement signatures are not accepted adaptations."
+
+[rows."Option:orElse"]
+status = "partial"
+python = ["peffect.option:or_else"]
+evidence = ["tests/test_option.py::test_option_matches_the_pinned_vendor", "typetests/option.py"]
+note = "Data-first path tested in S1. Full overload and representation audit remains open: D6 call forms, null/undefined and nested raw-null distinctions, Python equality/hash semantics and refinement signatures are not accepted adaptations."
+
+[rows."Option:orElseSome"]
+status = "partial"
+python = ["peffect.option:or_else_some"]
+evidence = ["tests/test_option.py::test_option_matches_the_pinned_vendor", "typetests/option.py"]
+note = "Data-first path tested in S1. Full overload and representation audit remains open: D6 call forms, null/undefined and nested raw-null distinctions, Python equality/hash semantics and refinement signatures are not accepted adaptations."
+
+[rows."Option:zipRight"]
+status = "partial"
+python = ["peffect.option:zip_right"]
+evidence = ["tests/test_option.py::test_option_matches_the_pinned_vendor", "typetests/option.py"]
+note = "Data-first path tested in S1. Full overload and representation audit remains open: D6 call forms, null/undefined and nested raw-null distinctions, Python equality/hash semantics and refinement signatures are not accepted adaptations."
+
+[rows."Option:zipLeft"]
+status = "partial"
+python = ["peffect.option:zip_left"]
+evidence = ["tests/test_option.py::test_option_matches_the_pinned_vendor", "typetests/option.py"]
+note = "Data-first path tested in S1. Full overload and representation audit remains open: D6 call forms, null/undefined and nested raw-null distinctions, Python equality/hash semantics and refinement signatures are not accepted adaptations."
+
+[rows."Option:zipWith"]
+status = "partial"
+python = ["peffect.option:zip_with"]
+evidence = ["tests/test_option.py::test_option_matches_the_pinned_vendor", "typetests/option.py"]
+note = "Data-first path tested in S1. Full overload and representation audit remains open: D6 call forms, null/undefined and nested raw-null distinctions, Python equality/hash semantics and refinement signatures are not accepted adaptations."
+
+[rows."Option:liftPredicate"]
+status = "partial"
+python = ["peffect.option:lift_predicate"]
+evidence = ["tests/test_option.py::test_option_matches_the_pinned_vendor", "typetests/option.py"]
+note = "Data-first path tested in S1. Full overload and representation audit remains open: D6 call forms, null/undefined and nested raw-null distinctions, Python equality/hash semantics and refinement signatures are not accepted adaptations."
+
+[rows."Option:Some"]
+status = "partial"
+python = ["peffect.option:Some"]
+evidence = ["tests/test_option.py::test_some_of_none_is_present"]
+note = "Immutable Python wrapper. Python equality/hash semantics differ from upstream: unhashable payloads cannot be hashed; inherited interface and protocol members remain unaudited."
+
+[rows."Option:fromIterable"]
+status = "partial"
+python = ["peffect.option:from_iterable"]
+evidence = ["tests/test_option.py::test_option_matches_the_pinned_vendor", "typetests/option.py"]
+note = "S2a data-first behavior has vendor differential coverage; full contract acceptance and applicable D6 call forms remain open. Iterator and exception adaptations remain subject to review where applicable."
+
+[rows."Option:firstSomeOf"]
+status = "partial"
+python = ["peffect.option:first_some_of"]
+evidence = ["tests/test_option.py::test_option_matches_the_pinned_vendor", "typetests/option.py"]
+note = "S2a data-first behavior has vendor differential coverage; full contract acceptance and applicable D6 call forms remain open. Iterator and exception adaptations remain subject to review where applicable."
+
+[rows."Option:productMany"]
+status = "partial"
+python = ["peffect.option:product_many"]
+evidence = ["tests/test_option.py::test_option_matches_the_pinned_vendor", "typetests/option.py"]
+note = "S2a data-first behavior has vendor differential coverage; full contract acceptance and applicable D6 call forms remain open. Products use Python tuples instead of upstream arrays."
+
+[rows."Option:all"]
+status = "partial"
+python = ["peffect.option:all"]
+evidence = ["tests/test_option.py::test_option_matches_the_pinned_vendor", "typetests/option.py"]
+note = "S2a data-first behavior has vendor differential coverage; full contract acceptance and applicable D6 call forms remain open. Mapping inputs produce dicts; other iterables produce lists. Exact heterogeneous tuple typing remains open."
+
+[rows."Option:reduceCompact"]
+status = "partial"
+python = ["peffect.option:reduce_compact"]
+evidence = ["tests/test_option.py::test_option_matches_the_pinned_vendor", "typetests/option.py"]
+note = "S2a data-first behavior has vendor differential coverage; full contract acceptance and applicable D6 call forms remain open. Iterator and exception adaptations remain subject to review where applicable."
+
+[rows."Option:product"]
+status = "partial"
+python = ["peffect.option:product"]
+evidence = ["tests/test_option.py::test_option_matches_the_pinned_vendor", "typetests/option.py"]
+note = "S2a data-first behavior has vendor differential coverage; full contract acceptance and applicable D6 call forms remain open. Pairs use Python tuples instead of upstream arrays."
+
+[rows."Option:tap"]
+status = "partial"
+python = ["peffect.option:tap"]
+evidence = ["tests/test_option.py::test_option_matches_the_pinned_vendor", "typetests/option.py"]
+note = "S2a data-first behavior has vendor differential coverage; full contract acceptance and applicable D6 call forms remain open. Iterator and exception adaptations remain subject to review where applicable."
+
+[rows."Option:as"]
+status = "partial"
+python = ["peffect.option:as_"]
+evidence = ["tests/test_option.py::test_option_matches_the_pinned_vendor", "typetests/option.py"]
+note = "S2a data-first behavior has vendor differential coverage; full contract acceptance and applicable D6 call forms remain open. Iterator and exception adaptations remain subject to review where applicable."
+
+[rows."Option:asVoid"]
+status = "partial"
+python = ["peffect.option:as_void"]
+evidence = ["tests/test_option.py::test_option_matches_the_pinned_vendor", "typetests/option.py"]
+note = "S2a data-first behavior has vendor differential coverage; full contract acceptance and applicable D6 call forms remain open. Upstream undefined is represented by None."
+
+[rows."Option:void"]
+status = "partial"
+python = ["peffect.option:void_"]
+evidence = ["tests/test_option.py::test_option_matches_the_pinned_vendor", "typetests/option.py"]
+note = "S2a data-first behavior has vendor differential coverage; full contract acceptance and applicable D6 call forms remain open. Upstream undefined is represented by None."
+
+[rows."Option:andThen"]
+status = "partial"
+python = ["peffect.option:and_then"]
+evidence = ["tests/test_option.py::test_option_matches_the_pinned_vendor", "typetests/option.py"]
+note = "S2a data-first behavior has vendor differential coverage; full contract acceptance and applicable D6 call forms remain open. None results are absent, unlike upstream some(null)."
+
+[rows."Option:composeK"]
+status = "partial"
+python = ["peffect.option:compose_k"]
+evidence = ["tests/test_option.py::test_option_matches_the_pinned_vendor", "typetests/option.py"]
+note = "S2a data-first behavior has vendor differential coverage; full contract acceptance and applicable D6 call forms remain open. Iterator and exception adaptations remain subject to review where applicable."
+
+[rows."Option:lift2"]
+status = "partial"
+python = ["peffect.option:lift2"]
+evidence = ["tests/test_option.py::test_option_matches_the_pinned_vendor", "typetests/option.py"]
+note = "S2a data-first behavior has vendor differential coverage; full contract acceptance and applicable D6 call forms remain open. Iterator and exception adaptations remain subject to review where applicable."
+
+[rows."Option:liftNullishOr"]
+status = "partial"
+python = ["peffect.option:lift_nullish_or"]
+evidence = ["tests/test_option.py::test_option_matches_the_pinned_vendor", "typetests/option.py"]
+note = "S2a data-first behavior has vendor differential coverage; full contract acceptance and applicable D6 call forms remain open. Iterator and exception adaptations remain subject to review where applicable."
+
+[rows."Option:liftThrowable"]
+status = "partial"
+python = ["peffect.option:lift_throwable"]
+evidence = ["tests/test_option.py::test_option_matches_the_pinned_vendor", "typetests/option.py"]
+note = "S2a data-first behavior has vendor differential coverage; full contract acceptance and applicable D6 call forms remain open. Exception is caught; BaseException propagates. This adaptation is not accepted."
+
+[rows."Option:flatMapNullishOr"]
+status = "partial"
+python = ["peffect.option:flat_map_nullish_or"]
+evidence = ["tests/test_option.py::test_option_matches_the_pinned_vendor", "typetests/option.py"]
+note = "S2a data-first behavior has vendor differential coverage; full contract acceptance and applicable D6 call forms remain open. Iterator and exception adaptations remain subject to review where applicable."
+
+[rows."Option:toRefinement"]
+status = "partial"
+python = ["peffect.option:to_refinement"]
+evidence = ["tests/test_option.py::test_option_matches_the_pinned_vendor", "typetests/option.py"]
+note = "S2a data-first behavior has vendor differential coverage; full contract acceptance and applicable D6 call forms remain open. Returns bool without narrowing: Python cannot express the upstream B-subtype-of-A constraint; unrelated transforming callbacks must not narrow the original input."
+
+[rows."Option:containsWith"]
+status = "partial"
+python = ["peffect.option:contains_with"]
+evidence = ["tests/test_option.py::test_option_matches_the_pinned_vendor", "typetests/option.py"]
+note = "S2a data-first behavior has vendor differential coverage; full contract acceptance and applicable D6 call forms remain open. Iterator and exception adaptations remain subject to review where applicable."
+
+[rows."Effect:asVoid"]
+status = "partial"
+python = ["peffect.core:Effect.as_void"]
+evidence = ["tests/test_transform_parity.py::test_transform_matches_the_pinned_vendor", "typetests/transforms.py"]
+note = "Method behavior covered by pinned runtime differential and positive/negative type fixtures. Full call-form and overload parity remains open under D6."
+
+[rows."Effect:mapError"]
+status = "partial"
+python = ["peffect.core:map_error"]
+evidence = ["tests/test_core_call_forms.py", "typetests/core_call_forms.py", "tests/test_effect_composition_parity.py"]
+note = "Method behavior covered by pinned runtime differential and positive/negative type fixtures. Full overload parity remains open under D6. Method/data-last call forms now have live vendor and exact-channel coverage; retained source E is deliberate for filtered recovery. This does not establish every upstream overload or option."
+
+[rows."Effect:mapBoth"]
+status = "partial"
+python = ["peffect.core:map_both"]
+evidence = ["tests/test_core_call_forms.py", "typetests/core_call_forms.py", "tests/test_effect_composition_parity.py"]
+note = "Method behavior covered by pinned runtime differential and positive/negative type fixtures. Full overload parity remains open under D6. Method/data-last call forms now have live vendor and exact-channel coverage; retained source E is deliberate for filtered recovery. This does not establish every upstream overload or option."
+
+[rows."Effect:flip"]
+status = "partial"
+python = ["peffect.core:Effect.flip"]
+evidence = ["tests/test_transform_parity.py::test_transform_matches_the_pinned_vendor", "typetests/transforms.py"]
+note = "Method behavior covered by pinned runtime differential and positive/negative type fixtures. Full call-form and overload parity remains open under D6."
+
+[rows."Effect:orDie"]
+status = "partial"
+python = ["peffect.core:Effect.or_die"]
+evidence = ["tests/test_transform_parity.py::test_transform_matches_the_pinned_vendor", "typetests/transforms.py"]
+note = "Method behavior covered by pinned runtime differential and positive/negative type fixtures. Full call-form and overload parity remains open under D6."
+
+[rows."Effect:orElseSucceed"]
+status = "partial"
+python = ["peffect.core:or_else_succeed"]
+evidence = ["tests/test_core_call_forms.py", "typetests/core_call_forms.py", "tests/test_effect_composition_parity.py"]
+note = "Method behavior covered by pinned runtime differential and positive/negative type fixtures. Full overload parity remains open under D6. Method/data-last call forms now have live vendor and exact-channel coverage; retained source E is deliberate for filtered recovery. This does not establish every upstream overload or option."
+
+[rows."Effect:ignore"]
+status = "partial"
+python = ["peffect.core:ignore"]
+evidence = ["tests/test_core_call_forms.py", "typetests/core_call_forms.py", "tests/test_effect_composition_parity.py"]
+note = "Method behavior covered by pinned runtime differential and positive/negative type fixtures. Full overload parity remains open under D6. log/message options remain absent. Method/data-last call forms now have live vendor and exact-channel coverage; retained source E is deliberate for filtered recovery. This does not establish every upstream overload or option."
+
+[rows."Effect:tapError"]
+status = "partial"
+python = ["peffect.core:tap_error"]
+evidence = ["tests/test_core_call_forms.py", "typetests/core_call_forms.py", "tests/test_effect_composition_parity.py"]
+note = "Runtime method and data-last forms are compared with the pinned vendor. Curried inputs require nominal Effect values; structural lookalikes are rejected. Broad prebound callbacks can widen E while A and R stay exact; data-first calls preserve the tested source error type. This inference gap remains open, not accepted as full overload parity."
+
+[rows."Effect:tapCause"]
+status = "partial"
+python = ["peffect.core:tap_cause"]
+evidence = ["tests/test_core_call_forms.py", "typetests/core_call_forms.py", "tests/test_effect_composition_parity.py"]
+note = "Runtime method and data-last forms are compared with the pinned vendor. Curried inputs require nominal Effect values; structural lookalikes are rejected. Broad prebound callbacks can widen E while A and R stay exact; data-first calls preserve the tested source error type. This inference gap remains open, not accepted as full overload parity."
+
+[rows."Effect:match"]
+status = "partial"
+python = ["peffect.core:match"]
+evidence = ["tests/test_core_call_forms.py", "typetests/core_call_forms.py", "tests/test_effect_composition_parity.py"]
+note = "Method behavior covered by pinned runtime differential and positive/negative type fixtures. Full overload parity remains open under D6. Method/data-last call forms now have live vendor and exact-channel coverage; retained source E is deliberate for filtered recovery. This does not establish every upstream overload or option."
+
+[rows."Effect:matchCause"]
+status = "partial"
+python = ["peffect.core:match_cause"]
+evidence = ["tests/test_core_call_forms.py", "typetests/core_call_forms.py", "tests/test_effect_composition_parity.py"]
+note = "Method behavior covered by pinned runtime differential and positive/negative type fixtures. Full overload parity remains open under D6. Method/data-last call forms now have live vendor and exact-channel coverage; retained source E is deliberate for filtered recovery. This does not establish every upstream overload or option."
+
+[rows."Effect:matchEffect"]
+status = "partial"
+python = ["peffect.core:match_effect"]
+evidence = ["tests/test_core_call_forms.py", "typetests/core_call_forms.py", "tests/test_effect_composition_parity.py"]
+note = "Method behavior covered by pinned runtime differential and positive/negative type fixtures. Full overload parity remains open under D6. Method/data-last call forms now have live vendor and exact-channel coverage; retained source E is deliberate for filtered recovery. This does not establish every upstream overload or option."
+
+[rows."Effect:matchCauseEffect"]
+status = "partial"
+python = ["peffect.core:match_cause_effect"]
+evidence = ["tests/test_core_call_forms.py", "typetests/core_call_forms.py", "tests/test_effect_composition_parity.py"]
+note = "Method behavior covered by pinned runtime differential and positive/negative type fixtures. Full overload parity remains open under D6. Method/data-last call forms now have live vendor and exact-channel coverage; retained source E is deliberate for filtered recovery. This does not establish every upstream overload or option."
+
+[rows."Result:succeed"]
+status = "partial"
+python = ["peffect.result:succeed"]
+evidence = ["tests/test_result.py::test_result_matches_the_pinned_vendor", "typetests/result.py"]
+note = "Data-first behavior compared against the pinned vendor; independent scoped review found no semantic or typing defect. Result representation uses Python equality/hash and class guards, omits iterator/inspection protocols, and leaves full overload/call-form parity open."
+
+[rows."Result:fail"]
+status = "partial"
+python = ["peffect.result:fail"]
+evidence = ["tests/test_result.py::test_result_matches_the_pinned_vendor", "typetests/result.py"]
+note = "Data-first behavior compared against the pinned vendor; independent scoped review found no semantic or typing defect. Result representation uses Python equality/hash and class guards, omits iterator/inspection protocols, and leaves full overload/call-form parity open."
+
+[rows."Result:isResult"]
+status = "partial"
+python = ["peffect.result:is_result"]
+evidence = ["tests/test_result.py::test_result_matches_the_pinned_vendor", "typetests/result.py"]
+note = "Data-first behavior compared against the pinned vendor; independent scoped review found no semantic or typing defect. Result representation uses Python equality/hash and class guards, omits iterator/inspection protocols, and leaves full overload/call-form parity open."
+
+[rows."Result:isSuccess"]
+status = "partial"
+python = ["peffect.result:is_success"]
+evidence = ["tests/test_result.py::test_result_matches_the_pinned_vendor", "typetests/result.py"]
+note = "Data-first behavior compared against the pinned vendor; independent scoped review found no semantic or typing defect. Result representation uses Python equality/hash and class guards, omits iterator/inspection protocols, and leaves full overload/call-form parity open."
+
+[rows."Result:isFailure"]
+status = "partial"
+python = ["peffect.result:is_failure"]
+evidence = ["tests/test_result.py::test_result_matches_the_pinned_vendor", "typetests/result.py"]
+note = "Data-first behavior compared against the pinned vendor; independent scoped review found no semantic or typing defect. Result representation uses Python equality/hash and class guards, omits iterator/inspection protocols, and leaves full overload/call-form parity open."
+
+[rows."Result:getSuccess"]
+status = "partial"
+python = ["peffect.result:get_success"]
+evidence = ["tests/test_result.py::test_result_matches_the_pinned_vendor", "typetests/result.py"]
+note = "Data-first behavior compared against the pinned vendor; independent scoped review found no semantic or typing defect. Result representation uses Python equality/hash and class guards, omits iterator/inspection protocols, and leaves full overload/call-form parity open."
+
+[rows."Result:getFailure"]
+status = "partial"
+python = ["peffect.result:get_failure"]
+evidence = ["tests/test_result.py::test_result_matches_the_pinned_vendor", "typetests/result.py"]
+note = "Data-first behavior compared against the pinned vendor; independent scoped review found no semantic or typing defect. Result representation uses Python equality/hash and class guards, omits iterator/inspection protocols, and leaves full overload/call-form parity open."
+
+[rows."Result:fromOption"]
+status = "partial"
+python = ["peffect.result:from_option"]
+evidence = ["tests/test_result.py::test_result_matches_the_pinned_vendor", "typetests/result.py"]
+note = "Data-first behavior compared against the pinned vendor; independent scoped review found no semantic or typing defect. Result representation uses Python equality/hash and class guards, omits iterator/inspection protocols, and leaves full overload/call-form parity open."
+
+[rows."Option:getSuccess"]
+status = "partial"
+python = ["peffect.option:get_success"]
+evidence = ["tests/test_option.py::test_option_matches_the_pinned_vendor", "typetests/option.py"]
+note = "Data-first Result conversion compared against the pinned vendor; independent scoped review found no semantic or typing defect. Python Option/Result representation and full call-form parity remain open; partition_map uses a tuple and filter_map an inline callable type."
+
+[rows."Option:getFailure"]
+status = "partial"
+python = ["peffect.option:get_failure"]
+evidence = ["tests/test_option.py::test_option_matches_the_pinned_vendor", "typetests/option.py"]
+note = "Data-first Result conversion compared against the pinned vendor; independent scoped review found no semantic or typing defect. Python Option/Result representation and full call-form parity remain open; partition_map uses a tuple and filter_map an inline callable type."
+
+[rows."Option:orElseResult"]
+status = "partial"
+python = ["peffect.option:or_else_result"]
+evidence = ["tests/test_option.py::test_option_matches_the_pinned_vendor", "typetests/option.py"]
+note = "Data-first Result conversion compared against the pinned vendor; independent scoped review found no semantic or typing defect. Python Option/Result representation and full call-form parity remain open; partition_map uses a tuple and filter_map an inline callable type."
+
+[rows."Option:partitionMap"]
+status = "partial"
+python = ["peffect.option:partition_map"]
+evidence = ["tests/test_option.py::test_option_matches_the_pinned_vendor", "typetests/option.py"]
+note = "Data-first Result conversion compared against the pinned vendor; independent scoped review found no semantic or typing defect. Python Option/Result representation and full call-form parity remain open; partition_map uses a tuple and filter_map an inline callable type."
+
+[rows."Option:filterMap"]
+status = "partial"
+python = ["peffect.option:filter_map"]
+evidence = ["tests/test_option.py::test_option_matches_the_pinned_vendor", "typetests/option.py"]
+note = "Data-first Result conversion compared against the pinned vendor; independent scoped review found no semantic or typing defect. Python Option/Result representation and full call-form parity remain open; partition_map uses a tuple and filter_map an inline callable type."
+
+[rows."Duration:micros"]
+status = "partial"
+python = ["peffect.duration:micros"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Initial Duration unit slice compared against pinned vendor with IEEE-754 encoding; independent scoped review found no actionable defect. Full representation and overload/call-form audit remains open."
+
+[rows."Duration:days"]
+status = "partial"
+python = ["peffect.duration:days"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Initial Duration unit slice compared against pinned vendor with IEEE-754 encoding; independent scoped review found no actionable defect. Full representation and overload/call-form audit remains open."
+
+[rows."Duration:weeks"]
+status = "partial"
+python = ["peffect.duration:weeks"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Initial Duration unit slice compared against pinned vendor with IEEE-754 encoding; independent scoped review found no actionable defect. Full representation and overload/call-form audit remains open."
+
+[rows."Duration:isDuration"]
+status = "partial"
+python = ["peffect.duration:is_duration"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Initial Duration unit slice compared against pinned vendor with IEEE-754 encoding; independent scoped review found no actionable defect. Full representation and overload/call-form audit remains open. Class membership replaces upstream TypeId-property detection."
+
+[rows."Duration:isPositive"]
+status = "partial"
+python = ["peffect.duration:is_positive"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Initial Duration unit slice compared against pinned vendor with IEEE-754 encoding; independent scoped review found no actionable defect. Full representation and overload/call-form audit remains open."
+
+[rows."Duration:abs"]
+status = "partial"
+python = ["peffect.duration:abs"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Initial Duration unit slice compared against pinned vendor with IEEE-754 encoding; independent scoped review found no actionable defect. Full representation and overload/call-form audit remains open."
+
+[rows."Duration:negate"]
+status = "partial"
+python = ["peffect.duration:negate"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Initial Duration unit slice compared against pinned vendor with IEEE-754 encoding; independent scoped review found no actionable defect. Full representation and overload/call-form audit remains open."
+
+[rows."Duration:fromInput"]
+status = "partial"
+python = ["peffect.duration:from_input"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Initial Duration unit slice compared against pinned vendor with IEEE-754 encoding; independent scoped review found no actionable defect. Full representation and overload/call-form audit remains open. Input now maps pairs to tuple/list, component objects to dict and bigint to Nanos; bool/nonnumeric components, non-dict mappings and error-message formatting retain open differences. Independent expanded-input review found no actionable issue. Safe wrapper catches Exception only; BaseException propagation is an open adaptation."
+
+[rows."Duration:toMicros"]
+status = "partial"
+python = ["peffect.duration:to_micros"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Initial Duration unit slice compared against pinned vendor with IEEE-754 encoding; independent scoped review found no actionable defect. Full representation and overload/call-form audit remains open. Input now maps pairs to tuple/list, component objects to dict and bigint to Nanos; bool/nonnumeric components, non-dict mappings and error-message formatting retain open differences. Independent expanded-input review found no actionable issue."
+
+[rows."Duration:toSeconds"]
+status = "partial"
+python = ["peffect.duration:to_seconds"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Initial Duration unit slice compared against pinned vendor with IEEE-754 encoding; independent scoped review found no actionable defect. Full representation and overload/call-form audit remains open. Input now maps pairs to tuple/list, component objects to dict and bigint to Nanos; bool/nonnumeric components, non-dict mappings and error-message formatting retain open differences. Independent expanded-input review found no actionable issue."
+
+[rows."Duration:toMinutes"]
+status = "partial"
+python = ["peffect.duration:to_minutes"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Initial Duration unit slice compared against pinned vendor with IEEE-754 encoding; independent scoped review found no actionable defect. Full representation and overload/call-form audit remains open. Input now maps pairs to tuple/list, component objects to dict and bigint to Nanos; bool/nonnumeric components, non-dict mappings and error-message formatting retain open differences. Independent expanded-input review found no actionable issue."
+
+[rows."Duration:toHours"]
+status = "partial"
+python = ["peffect.duration:to_hours"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Initial Duration unit slice compared against pinned vendor with IEEE-754 encoding; independent scoped review found no actionable defect. Full representation and overload/call-form audit remains open. Input now maps pairs to tuple/list, component objects to dict and bigint to Nanos; bool/nonnumeric components, non-dict mappings and error-message formatting retain open differences. Independent expanded-input review found no actionable issue."
+
+[rows."Duration:toDays"]
+status = "partial"
+python = ["peffect.duration:to_days"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Initial Duration unit slice compared against pinned vendor with IEEE-754 encoding; independent scoped review found no actionable defect. Full representation and overload/call-form audit remains open. Input now maps pairs to tuple/list, component objects to dict and bigint to Nanos; bool/nonnumeric components, non-dict mappings and error-message formatting retain open differences. Independent expanded-input review found no actionable issue."
+
+[rows."Duration:toWeeks"]
+status = "partial"
+python = ["peffect.duration:to_weeks"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Initial Duration unit slice compared against pinned vendor with IEEE-754 encoding; independent scoped review found no actionable defect. Full representation and overload/call-form audit remains open. Input now maps pairs to tuple/list, component objects to dict and bigint to Nanos; bool/nonnumeric components, non-dict mappings and error-message formatting retain open differences. Independent expanded-input review found no actionable issue."
+
+[rows."Duration:toHrTime"]
+status = "partial"
+python = ["peffect.duration:to_hr_time"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Initial Duration unit slice compared against pinned vendor with IEEE-754 encoding; independent scoped review found no actionable defect. Full representation and overload/call-form audit remains open. Input now maps pairs to tuple/list, component objects to dict and bigint to Nanos; bool/nonnumeric components, non-dict mappings and error-message formatting retain open differences. Independent expanded-input review found no actionable issue. Python returns a tuple rather than an array."
+
+[rows."Duration:toNanos"]
+status = "partial"
+python = ["peffect.duration:to_nanos"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Initial Duration unit slice compared against pinned vendor with IEEE-754 encoding; independent scoped review found no actionable defect. Full representation and overload/call-form audit remains open. Input now maps pairs to tuple/list, component objects to dict and bigint to Nanos; bool/nonnumeric components, non-dict mappings and error-message formatting retain open differences. Independent expanded-input review found no actionable issue. Safe wrapper catches Exception only; BaseException propagation is an open adaptation."
+
+[rows."Duration:divide"]
+status = "partial"
+python = ["peffect.duration:divide"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "tests/test_duration_parity.py::test_arith_identity_differs_only_where_peffect_shares_a_constant", "typetests/duration.py"]
+note = "Data-first numeric behavior compared against pinned vendor; independent scoped review found no numeric defect. Python shares zero/infinity constants where vendor make can allocate fresh values. Data-last forms are absent; Python bool is accepted as an int factor. These differences remain open."
+
+[rows."Duration:divideUnsafe"]
+status = "partial"
+python = ["peffect.duration:divide_unsafe"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "tests/test_duration_parity.py::test_arith_identity_differs_only_where_peffect_shares_a_constant", "typetests/duration.py"]
+note = "Data-first numeric behavior compared against pinned vendor; independent scoped review found no numeric defect. Python shares zero/infinity constants where vendor make can allocate fresh values. Data-last forms are absent; Python bool is accepted as an int factor. These differences remain open."
+
+[rows."Duration:times"]
+status = "partial"
+python = ["peffect.duration:times"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "tests/test_duration_parity.py::test_arith_identity_differs_only_where_peffect_shares_a_constant", "typetests/duration.py"]
+note = "Data-first numeric behavior compared against pinned vendor; independent scoped review found no numeric defect. Python shares zero/infinity constants where vendor make can allocate fresh values. Data-last forms are absent; Python bool is accepted as an int factor. These differences remain open."
+
+[rows."Duration:Input"]
+status = "partial"
+python = ["peffect.duration:Input"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Expanded inputs: bare numbers remain milliseconds; Nanos carries bigint nanoseconds; tuple/list pairs and dict component objects decode through the shared boundary. None maps undefined. Bool/nonnumeric components and non-dict mappings are rejected; message formatting differs. Independent scoped review found no actionable issue; these adaptations are not accepted parity exceptions."
+
+[rows."Duration:Input#(shape)"]
+status = "partial"
+python = ["peffect.duration:Input"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Expanded inputs: bare numbers remain milliseconds; Nanos carries bigint nanoseconds; tuple/list pairs and dict component objects decode through the shared boundary. None maps undefined. Bool/nonnumeric components and non-dict mappings are rejected; message formatting differs. Independent scoped review found no actionable issue; these adaptations are not accepted parity exceptions."
+
+[rows."Duration:DurationObject"]
+status = "partial"
+python = ["peffect.duration:DurationObject"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Expanded inputs: bare numbers remain milliseconds; Nanos carries bigint nanoseconds; tuple/list pairs and dict component objects decode through the shared boundary. None maps undefined. Bool/nonnumeric components and non-dict mappings are rejected; message formatting differs. Independent scoped review found no actionable issue; these adaptations are not accepted parity exceptions."
+
+[rows."Duration:fromInputUnsafe"]
+status = "partial"
+python = ["peffect.duration:from_input_unsafe"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Expanded inputs: bare numbers remain milliseconds; Nanos carries bigint nanoseconds; tuple/list pairs and dict component objects decode through the shared boundary. None maps undefined. Bool/nonnumeric components and non-dict mappings are rejected; message formatting differs. Independent scoped review found no actionable issue; these adaptations are not accepted parity exceptions."
+
+[rows."Duration:DurationObject#weeks"]
+status = "partial"
+python = ["peffect.duration:DurationObject.weeks"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Expanded inputs: bare numbers remain milliseconds; Nanos carries bigint nanoseconds; tuple/list pairs and dict component objects decode through the shared boundary. None maps undefined. Bool/nonnumeric components and non-dict mappings are rejected; message formatting differs. Independent scoped review found no actionable issue; these adaptations are not accepted parity exceptions."
+
+[rows."Duration:DurationObject#days"]
+status = "partial"
+python = ["peffect.duration:DurationObject.days"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Expanded inputs: bare numbers remain milliseconds; Nanos carries bigint nanoseconds; tuple/list pairs and dict component objects decode through the shared boundary. None maps undefined. Bool/nonnumeric components and non-dict mappings are rejected; message formatting differs. Independent scoped review found no actionable issue; these adaptations are not accepted parity exceptions."
+
+[rows."Duration:DurationObject#hours"]
+status = "partial"
+python = ["peffect.duration:DurationObject.hours"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Expanded inputs: bare numbers remain milliseconds; Nanos carries bigint nanoseconds; tuple/list pairs and dict component objects decode through the shared boundary. None maps undefined. Bool/nonnumeric components and non-dict mappings are rejected; message formatting differs. Independent scoped review found no actionable issue; these adaptations are not accepted parity exceptions."
+
+[rows."Duration:DurationObject#minutes"]
+status = "partial"
+python = ["peffect.duration:DurationObject.minutes"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Expanded inputs: bare numbers remain milliseconds; Nanos carries bigint nanoseconds; tuple/list pairs and dict component objects decode through the shared boundary. None maps undefined. Bool/nonnumeric components and non-dict mappings are rejected; message formatting differs. Independent scoped review found no actionable issue; these adaptations are not accepted parity exceptions."
+
+[rows."Duration:DurationObject#seconds"]
+status = "partial"
+python = ["peffect.duration:DurationObject.seconds"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Expanded inputs: bare numbers remain milliseconds; Nanos carries bigint nanoseconds; tuple/list pairs and dict component objects decode through the shared boundary. None maps undefined. Bool/nonnumeric components and non-dict mappings are rejected; message formatting differs. Independent scoped review found no actionable issue; these adaptations are not accepted parity exceptions."
+
+[rows."Duration:DurationObject#milliseconds"]
+status = "partial"
+python = ["peffect.duration:DurationObject.milliseconds"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Expanded inputs: bare numbers remain milliseconds; Nanos carries bigint nanoseconds; tuple/list pairs and dict component objects decode through the shared boundary. None maps undefined. Bool/nonnumeric components and non-dict mappings are rejected; message formatting differs. Independent scoped review found no actionable issue; these adaptations are not accepted parity exceptions."
+
+[rows."Duration:DurationObject#microseconds"]
+status = "partial"
+python = ["peffect.duration:DurationObject.microseconds"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Expanded inputs: bare numbers remain milliseconds; Nanos carries bigint nanoseconds; tuple/list pairs and dict component objects decode through the shared boundary. None maps undefined. Bool/nonnumeric components and non-dict mappings are rejected; message formatting differs. Independent scoped review found no actionable issue; these adaptations are not accepted parity exceptions."
+
+[rows."Duration:DurationObject#nanoseconds"]
+status = "partial"
+python = ["peffect.duration:DurationObject.nanoseconds"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Expanded inputs: bare numbers remain milliseconds; Nanos carries bigint nanoseconds; tuple/list pairs and dict component objects decode through the shared boundary. None maps undefined. Bool/nonnumeric components and non-dict mappings are rejected; message formatting differs. Independent scoped review found no actionable issue; these adaptations are not accepted parity exceptions."
+
+[rows."Duration:matchPair"]
+status = "partial"
+python = ["peffect.duration:match_pair"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Duration-only data-first API; match callbacks and bounds are keyword-only instead of upstream options objects. Value, callback and selection identity grids compare against pinned vendor. Data-last forms remain open; independent scoped Sol review found no actionable issue."
+
+[rows."Duration:isLessThan"]
+status = "partial"
+python = ["peffect.duration:is_less_than"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Duration-only data-first API; match callbacks and bounds are keyword-only instead of upstream options objects. Value, callback and selection identity grids compare against pinned vendor. Data-last forms remain open; independent scoped Sol review found no actionable issue."
+
+[rows."Duration:isLessThanOrEqualTo"]
+status = "partial"
+python = ["peffect.duration:is_less_than_or_equal_to"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Duration-only data-first API; match callbacks and bounds are keyword-only instead of upstream options objects. Value, callback and selection identity grids compare against pinned vendor. Data-last forms remain open; independent scoped Sol review found no actionable issue."
+
+[rows."Duration:isGreaterThan"]
+status = "partial"
+python = ["peffect.duration:is_greater_than"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Duration-only data-first API; match callbacks and bounds are keyword-only instead of upstream options objects. Value, callback and selection identity grids compare against pinned vendor. Data-last forms remain open; independent scoped Sol review found no actionable issue."
+
+[rows."Duration:isGreaterThanOrEqualTo"]
+status = "partial"
+python = ["peffect.duration:is_greater_than_or_equal_to"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Duration-only data-first API; match callbacks and bounds are keyword-only instead of upstream options objects. Value, callback and selection identity grids compare against pinned vendor. Data-last forms remain open; independent scoped Sol review found no actionable issue."
+
+[rows."Duration:min"]
+status = "partial"
+python = ["peffect.duration:min"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Duration-only data-first API; match callbacks and bounds are keyword-only instead of upstream options objects. Value, callback and selection identity grids compare against pinned vendor. Data-last forms remain open; independent scoped Sol review found no actionable issue."
+
+[rows."Duration:max"]
+status = "partial"
+python = ["peffect.duration:max"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Duration-only data-first API; match callbacks and bounds are keyword-only instead of upstream options objects. Value, callback and selection identity grids compare against pinned vendor. Data-last forms remain open; independent scoped Sol review found no actionable issue."
+
+[rows."Duration:clamp"]
+status = "partial"
+python = ["peffect.duration:clamp"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Duration-only data-first API; match callbacks and bounds are keyword-only instead of upstream options objects. Value, callback and selection identity grids compare against pinned vendor. Data-last forms remain open; independent scoped Sol review found no actionable issue."
+
+[rows."Duration:between"]
+status = "partial"
+python = ["peffect.duration:between"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Duration-only data-first API; match callbacks and bounds are keyword-only instead of upstream options objects. Value, callback and selection identity grids compare against pinned vendor. Data-last forms remain open; independent scoped Sol review found no actionable issue."
+
+[rows."Duration:parts"]
+status = "partial"
+python = ["peffect.duration:parts"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Pinned-vendor comparisons cover signed-zero parts, exact huge ISO integers, normalization and malformed strings. Parts is a mutable float-valued TypedDict; Option uses Some/None. Non-string from_iso calls raise TypeError rather than JS coercion and are rejected by typing. Independent scoped review found no actionable issue; representation adaptations remain open."
+
+[rows."Duration:formatIso"]
+status = "partial"
+python = ["peffect.duration:format_iso"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Pinned-vendor comparisons cover signed-zero parts, exact huge ISO integers, normalization and malformed strings. Parts is a mutable float-valued TypedDict; Option uses Some/None. Non-string from_iso calls raise TypeError rather than JS coercion and are rejected by typing. Independent scoped review found no actionable issue; representation adaptations remain open."
+
+[rows."Duration:fromIso"]
+status = "partial"
+python = ["peffect.duration:from_iso"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Pinned-vendor comparisons cover signed-zero parts, exact huge ISO integers, normalization and malformed strings. Parts is a mutable float-valued TypedDict; Option uses Some/None. Non-string from_iso calls raise TypeError rather than JS coercion and are rejected by typing. Independent scoped review found no actionable issue; representation adaptations remain open."
+
+[rows."Duration:Duration#toString"]
+status = "partial"
+python = ["peffect.duration:Duration.__str__"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Python str/f-string maps upstream toString; whole-Millis number thresholds and exact huge nanos compared. Independent scoped review found no actionable issue; protocol and representation adaptations remain open."
+
+[rows."Duration:Duration#toJSON"]
+status = "partial"
+python = ["peffect.duration:to_json"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Explicit Python module function returns a fresh discriminated dict; JSON wire comparisons use decoded values, not byte formatting. Independent scoped review found no actionable issue; protocol and representation adaptations remain open."
+
+[rows."Duration:Duration#[Equal.symbol]"]
+status = "partial"
+python = ["peffect.duration:Duration.__eq__"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "A 58-by-58 selected Duration grid and selected foreign values compare with Equal.equals; Python class membership differs from upstream brand checks. Arbitrary foreign-left equality is controlled by that object, not Duration. Independent scoped review found no actionable issue; protocol and representation adaptations remain open."
+
+[rows."Duration:Duration#[Hash.symbol]"]
+status = "partial"
+python = ["peffect.duration:Duration.__hash__"]
+evidence = ["tests/test_duration_parity.py::test_equal_values_hash_alike", "tests/test_duration_parity.py::test_hash_follows_duration_test_ts", "typetests/duration.py"]
+note = "Equal Python Durations hash equally across representations. Hash numbers are runtime-specific; collisions between unequal values are allowed. No exact upstream hash claim. Independent scoped review found no actionable issue; protocol and representation adaptations remain open."
+
+[rows."Duration:Order"]
+status = "partial"
+python = ["peffect.duration:order"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Existing two-argument comparator maps upstream Order; this upstream function is not dual. Independent scoped review found no actionable issue; protocol and representation adaptations remain open."
+
+[rows."Duration:Equivalence"]
+status = "partial"
+python = ["peffect.duration:equals"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Existing two-argument equality function maps upstream Equivalence; this upstream function is not dual. Independent scoped review found no actionable issue; protocol and representation adaptations remain open."
+
+[rows."Duration:Unit"]
+status = "partial"
+python = ["peffect.duration:Unit"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Exact 16 upstream unit literals. Input remains str because Python cannot express the upstream numeric template literal. Independent scoped U7 review found no actionable defect; this does not establish full Duration parity."
+
+[rows."Duration:isFinite"]
+status = "partial"
+python = ["peffect.duration:is_finite"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Existing public API audited with pinned-vendor value scenarios. Python representation and data-last adaptations remain open; sum/subtract shared-constant identity differences are pinned explicitly. Independent scoped U7 review found no actionable defect; this does not establish full Duration parity."
+
+[rows."Duration:isZero"]
+status = "partial"
+python = ["peffect.duration:is_zero"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Existing public API audited with pinned-vendor value scenarios. Python representation and data-last adaptations remain open; sum/subtract shared-constant identity differences are pinned explicitly. Independent scoped U7 review found no actionable defect; this does not establish full Duration parity."
+
+[rows."Duration:isNegative"]
+status = "partial"
+python = ["peffect.duration:is_negative"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Existing public API audited with pinned-vendor value scenarios. Python representation and data-last adaptations remain open; sum/subtract shared-constant identity differences are pinned explicitly. Independent scoped U7 review found no actionable defect; this does not establish full Duration parity."
+
+[rows."Duration:match"]
+status = "partial"
+python = ["peffect.duration:match"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Existing public API audited with pinned-vendor value scenarios. Python representation and data-last adaptations remain open; sum/subtract shared-constant identity differences are pinned explicitly. Independent scoped U7 review found no actionable defect; this does not establish full Duration parity."
+
+[rows."Duration:sum"]
+status = "partial"
+python = ["peffect.duration:sum"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Existing public API audited with pinned-vendor value scenarios. Python representation and data-last adaptations remain open; sum/subtract shared-constant identity differences are pinned explicitly. Independent scoped U7 review found no actionable defect; this does not establish full Duration parity."
+
+[rows."Duration:subtract"]
+status = "partial"
+python = ["peffect.duration:subtract"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Existing public API audited with pinned-vendor value scenarios. Python representation and data-last adaptations remain open; sum/subtract shared-constant identity differences are pinned explicitly. Independent scoped U7 review found no actionable defect; this does not establish full Duration parity."
+
+[rows."Duration:equals"]
+status = "partial"
+python = ["peffect.duration:equals"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Existing public API audited with pinned-vendor value scenarios. Python representation and data-last adaptations remain open; sum/subtract shared-constant identity differences are pinned explicitly. Independent scoped U7 review found no actionable defect; this does not establish full Duration parity."
+
+[rows."Duration:format"]
+status = "partial"
+python = ["peffect.duration:format"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Existing public API audited with pinned-vendor value scenarios. Python representation and data-last adaptations remain open; sum/subtract shared-constant identity differences are pinned explicitly. Independent scoped U7 review found no actionable defect; this does not establish full Duration parity."
+
+[rows."Duration:toMillis"]
+status = "partial"
+python = ["peffect.duration:to_millis"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Existing public API audited with pinned-vendor value scenarios. Python representation and data-last adaptations remain open; sum/subtract shared-constant identity differences are pinned explicitly. Independent scoped U7 review found no actionable defect; this does not establish full Duration parity."
+
+[rows."Duration:toNanosUnsafe"]
+status = "partial"
+python = ["peffect.duration:to_nanos_unsafe"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Existing public API audited with pinned-vendor value scenarios. Python representation and data-last adaptations remain open; sum/subtract shared-constant identity differences are pinned explicitly. Independent scoped U7 review found no actionable defect; this does not establish full Duration parity."
+
+[rows."Duration:nanos"]
+status = "partial"
+python = ["peffect.duration:nanos"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Existing public API audited with pinned-vendor value scenarios. Python representation and data-last adaptations remain open; sum/subtract shared-constant identity differences are pinned explicitly. Independent scoped U7 review found no actionable defect; this does not establish full Duration parity."
+
+[rows."Duration:millis"]
+status = "partial"
+python = ["peffect.duration:millis"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Existing public API audited with pinned-vendor value scenarios. Python representation and data-last adaptations remain open; sum/subtract shared-constant identity differences are pinned explicitly. Independent scoped U7 review found no actionable defect; this does not establish full Duration parity."
+
+[rows."Duration:seconds"]
+status = "partial"
+python = ["peffect.duration:seconds"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Existing public API audited with pinned-vendor value scenarios. Python representation and data-last adaptations remain open; sum/subtract shared-constant identity differences are pinned explicitly. Independent scoped U7 review found no actionable defect; this does not establish full Duration parity."
+
+[rows."Duration:minutes"]
+status = "partial"
+python = ["peffect.duration:minutes"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Existing public API audited with pinned-vendor value scenarios. Python representation and data-last adaptations remain open; sum/subtract shared-constant identity differences are pinned explicitly. Independent scoped U7 review found no actionable defect; this does not establish full Duration parity."
+
+[rows."Duration:hours"]
+status = "partial"
+python = ["peffect.duration:hours"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Existing public API audited with pinned-vendor value scenarios. Python representation and data-last adaptations remain open; sum/subtract shared-constant identity differences are pinned explicitly. Independent scoped U7 review found no actionable defect; this does not establish full Duration parity."
+
+[rows."Duration:zero"]
+status = "partial"
+python = ["peffect.duration:zero"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Existing public API audited with pinned-vendor value scenarios. Python representation and data-last adaptations remain open; sum/subtract shared-constant identity differences are pinned explicitly. Independent scoped U7 review found no actionable defect; this does not establish full Duration parity."
+
+[rows."Duration:infinity"]
+status = "partial"
+python = ["peffect.duration:infinity"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Existing public API audited with pinned-vendor value scenarios. Python representation and data-last adaptations remain open; sum/subtract shared-constant identity differences are pinned explicitly. Independent scoped U7 review found no actionable defect; this does not establish full Duration parity."
+
+[rows."Duration:negativeInfinity"]
+status = "partial"
+python = ["peffect.duration:negative_infinity"]
+evidence = ["tests/test_duration_parity.py::test_duration_matches_the_pinned_vendor", "typetests/duration.py"]
+note = "Existing public API audited with pinned-vendor value scenarios. Python representation and data-last adaptations remain open; sum/subtract shared-constant identity differences are pinned explicitly. Independent scoped U7 review found no actionable defect; this does not establish full Duration parity."
+
+[rows."Context:get"]
+status = "partial"
+python = ["peffect.context:Tag.get"]
+evidence = ["tests/test_context_value_parity.py", "typetests/context.py"]
+note = "Pure lookup behavior compared against pinned vendor. Typed get maps to Tag.get; Reference defaults remain lazy and declaration-owned. Data-last and Python representation adaptations remain open."
+
+[rows."Context:getUnsafe"]
+status = "partial"
+python = ["peffect.context:get_unsafe"]
+evidence = ["tests/test_context_value_parity.py", "typetests/context.py"]
+note = "Pure lookup behavior compared against pinned vendor. Typed get maps to Tag.get; Reference defaults remain lazy and declaration-owned. Data-last and Python representation adaptations remain open."
+
+[rows."Context:getOption"]
+status = "partial"
+python = ["peffect.context:get_option"]
+evidence = ["tests/test_context_value_parity.py", "typetests/context.py"]
+note = "Pure lookup behavior compared against pinned vendor. Typed get maps to Tag.get; Reference defaults remain lazy and declaration-owned. Data-last and Python representation adaptations remain open."
+
+[rows."Context:getOrElse"]
+status = "partial"
+python = ["peffect.context:get_or_else"]
+evidence = ["tests/test_context_value_parity.py", "typetests/context.py"]
+note = "Pure lookup behavior compared against pinned vendor. Typed get maps to Tag.get; Reference defaults remain lazy and declaration-owned. Data-last and Python representation adaptations remain open."
+
+[rows."Exit:succeed"]
+status = "partial"
+python = ["peffect.exit:succeed"]
+evidence = ["tests/test_cause_exit_parity.py::test_cause_and_exit_match_the_pinned_vendor", "typetests/cause_exit.py"]
+note = "Synchronous data-first path compared with pinned vendor. Dual forms, brand/annotation protocols and Python representation differences remain open; no full-row parity claim."
+
+[rows."Exit:fail"]
+status = "partial"
+python = ["peffect.exit:fail"]
+evidence = ["tests/test_cause_exit_parity.py::test_cause_and_exit_match_the_pinned_vendor", "typetests/cause_exit.py"]
+note = "Synchronous data-first path compared with pinned vendor. Dual forms, brand/annotation protocols and Python representation differences remain open; no full-row parity claim."
+
+[rows."Exit:failCause"]
+status = "partial"
+python = ["peffect.exit:fail_cause"]
+evidence = ["tests/test_cause_exit_parity.py::test_cause_and_exit_match_the_pinned_vendor", "typetests/cause_exit.py"]
+note = "Synchronous data-first path compared with pinned vendor. Dual forms, brand/annotation protocols and Python representation differences remain open; no full-row parity claim."
+
+[rows."Exit:die"]
+status = "partial"
+python = ["peffect.exit:die"]
+evidence = ["tests/test_cause_exit_parity.py::test_cause_and_exit_match_the_pinned_vendor", "typetests/cause_exit.py"]
+note = "Synchronous data-first path compared with pinned vendor. Dual forms, brand/annotation protocols and Python representation differences remain open; no full-row parity claim."
+
+[rows."Exit:interrupt"]
+status = "partial"
+python = ["peffect.exit:interrupt"]
+evidence = ["tests/test_cause_exit_parity.py::test_cause_and_exit_match_the_pinned_vendor", "typetests/cause_exit.py"]
+note = "Synchronous data-first path compared with pinned vendor. Dual forms, brand/annotation protocols and Python representation differences remain open; no full-row parity claim."
+
+[rows."Exit:isExit"]
+status = "partial"
+python = ["peffect.exit:is_exit"]
+evidence = ["tests/test_cause_exit_parity.py::test_cause_and_exit_match_the_pinned_vendor", "typetests/cause_exit.py"]
+note = "Synchronous data-first path compared with pinned vendor. Dual forms, brand/annotation protocols and Python representation differences remain open; no full-row parity claim."
+
+[rows."Exit:isSuccess"]
+status = "partial"
+python = ["peffect.exit:is_success"]
+evidence = ["tests/test_cause_exit_parity.py::test_cause_and_exit_match_the_pinned_vendor", "typetests/cause_exit.py"]
+note = "Synchronous data-first path compared with pinned vendor. Dual forms, brand/annotation protocols and Python representation differences remain open; no full-row parity claim."
+
+[rows."Exit:isFailure"]
+status = "partial"
+python = ["peffect.exit:is_failure"]
+evidence = ["tests/test_cause_exit_parity.py::test_cause_and_exit_match_the_pinned_vendor", "typetests/cause_exit.py"]
+note = "Synchronous data-first path compared with pinned vendor. Dual forms, brand/annotation protocols and Python representation differences remain open; no full-row parity claim."
+
+[rows."Exit:hasFails"]
+status = "partial"
+python = ["peffect.exit:has_fails"]
+evidence = ["tests/test_cause_exit_parity.py::test_cause_and_exit_match_the_pinned_vendor", "typetests/cause_exit.py"]
+note = "Synchronous data-first path compared with pinned vendor. Dual forms, brand/annotation protocols and Python representation differences remain open; no full-row parity claim."
+
+[rows."Exit:hasDies"]
+status = "partial"
+python = ["peffect.exit:has_dies"]
+evidence = ["tests/test_cause_exit_parity.py::test_cause_and_exit_match_the_pinned_vendor", "typetests/cause_exit.py"]
+note = "Synchronous data-first path compared with pinned vendor. Dual forms, brand/annotation protocols and Python representation differences remain open; no full-row parity claim."
+
+[rows."Exit:hasInterrupts"]
+status = "partial"
+python = ["peffect.exit:has_interrupts"]
+evidence = ["tests/test_cause_exit_parity.py::test_cause_and_exit_match_the_pinned_vendor", "typetests/cause_exit.py"]
+note = "Synchronous data-first path compared with pinned vendor. Dual forms, brand/annotation protocols and Python representation differences remain open; no full-row parity claim."
+
+[rows."Exit:filterSuccess"]
+status = "partial"
+python = ["peffect.exit:filter_success"]
+evidence = ["tests/test_cause_exit_parity.py::test_cause_and_exit_match_the_pinned_vendor", "typetests/cause_exit.py"]
+note = "Synchronous data-first path compared with pinned vendor. Dual forms, brand/annotation protocols and Python representation differences remain open; no full-row parity claim."
+
+[rows."Exit:filterValue"]
+status = "partial"
+python = ["peffect.exit:filter_value"]
+evidence = ["tests/test_cause_exit_parity.py::test_cause_and_exit_match_the_pinned_vendor", "typetests/cause_exit.py"]
+note = "Synchronous data-first path compared with pinned vendor. Dual forms, brand/annotation protocols and Python representation differences remain open; no full-row parity claim."
+
+[rows."Exit:filterFailure"]
+status = "partial"
+python = ["peffect.exit:filter_failure"]
+evidence = ["tests/test_cause_exit_parity.py::test_cause_and_exit_match_the_pinned_vendor", "typetests/cause_exit.py"]
+note = "Synchronous data-first path compared with pinned vendor. Dual forms, brand/annotation protocols and Python representation differences remain open; no full-row parity claim."
+
+[rows."Exit:filterCause"]
+status = "partial"
+python = ["peffect.exit:filter_cause"]
+evidence = ["tests/test_cause_exit_parity.py::test_cause_and_exit_match_the_pinned_vendor", "typetests/cause_exit.py"]
+note = "Synchronous data-first path compared with pinned vendor. Dual forms, brand/annotation protocols and Python representation differences remain open; no full-row parity claim."
+
+[rows."Exit:findError"]
+status = "partial"
+python = ["peffect.exit:find_error"]
+evidence = ["tests/test_cause_exit_parity.py::test_cause_and_exit_match_the_pinned_vendor", "typetests/cause_exit.py"]
+note = "Synchronous data-first path compared with pinned vendor. Dual forms, brand/annotation protocols and Python representation differences remain open; no full-row parity claim."
+
+[rows."Exit:findDefect"]
+status = "partial"
+python = ["peffect.exit:find_defect"]
+evidence = ["tests/test_cause_exit_parity.py::test_cause_and_exit_match_the_pinned_vendor", "typetests/cause_exit.py"]
+note = "Synchronous data-first path compared with pinned vendor. Dual forms, brand/annotation protocols and Python representation differences remain open; no full-row parity claim."
+
+[rows."Exit:match"]
+status = "partial"
+python = ["peffect.exit:match"]
+evidence = ["tests/test_cause_exit_metadata.py", "typetests/cause_exit_metadata.py"]
+note = "Synchronous data-first path compared with pinned vendor. Dual forms, brand/annotation protocols and Python representation differences remain open; no full-row parity claim. Both call forms are covered; untouched channels are preserved. Payload annotation cache carryover remains open."
+
+[rows."Exit:map"]
+status = "partial"
+python = ["peffect.exit:map"]
+evidence = ["tests/test_cause_exit_metadata.py", "typetests/cause_exit_metadata.py"]
+note = "Synchronous data-first path compared with pinned vendor. Dual forms, brand/annotation protocols and Python representation differences remain open; no full-row parity claim. Both call forms are covered; untouched channels are preserved. Payload annotation cache carryover remains open."
+
+[rows."Exit:mapError"]
+status = "partial"
+python = ["peffect.exit:map_error"]
+evidence = ["tests/test_cause_exit_metadata.py", "typetests/cause_exit_metadata.py"]
+note = "Synchronous data-first path compared with pinned vendor. Dual forms, brand/annotation protocols and Python representation differences remain open; no full-row parity claim. Both call forms are covered; untouched channels are preserved. Payload annotation cache carryover remains open."
+
+[rows."Exit:mapBoth"]
+status = "partial"
+python = ["peffect.exit:map_both"]
+evidence = ["tests/test_cause_exit_metadata.py", "typetests/cause_exit_metadata.py"]
+note = "Synchronous data-first path compared with pinned vendor. Dual forms, brand/annotation protocols and Python representation differences remain open; no full-row parity claim. Both call forms are covered; untouched channels are preserved. Payload annotation cache carryover remains open."
+
+[rows."Exit:asVoid"]
+status = "partial"
+python = ["peffect.exit:as_void"]
+evidence = ["tests/test_cause_exit_parity.py::test_cause_and_exit_match_the_pinned_vendor", "typetests/cause_exit.py"]
+note = "Synchronous data-first path compared with pinned vendor. Dual forms, brand/annotation protocols and Python representation differences remain open; no full-row parity claim."
+
+[rows."Exit:asVoidAll"]
+status = "partial"
+python = ["peffect.exit:as_void_all"]
+evidence = ["tests/test_cause_exit_parity.py::test_cause_and_exit_match_the_pinned_vendor", "typetests/cause_exit.py"]
+note = "Synchronous data-first path compared with pinned vendor. Dual forms, brand/annotation protocols and Python representation differences remain open; no full-row parity claim."
+
+[rows."Exit:getSuccess"]
+status = "partial"
+python = ["peffect.exit:get_success"]
+evidence = ["tests/test_cause_exit_parity.py::test_cause_and_exit_match_the_pinned_vendor", "typetests/cause_exit.py"]
+note = "Synchronous data-first path compared with pinned vendor. Dual forms, brand/annotation protocols and Python representation differences remain open; no full-row parity claim."
+
+[rows."Exit:getCause"]
+status = "partial"
+python = ["peffect.exit:get_cause"]
+evidence = ["tests/test_cause_exit_parity.py::test_cause_and_exit_match_the_pinned_vendor", "typetests/cause_exit.py"]
+note = "Synchronous data-first path compared with pinned vendor. Dual forms, brand/annotation protocols and Python representation differences remain open; no full-row parity claim."
+
+[rows."Exit:findErrorOption"]
+status = "partial"
+python = ["peffect.exit:find_error_option"]
+evidence = ["tests/test_cause_exit_parity.py::test_cause_and_exit_match_the_pinned_vendor", "typetests/cause_exit.py"]
+note = "Synchronous data-first path compared with pinned vendor. Dual forms, brand/annotation protocols and Python representation differences remain open; no full-row parity claim."
+
+[rows."Exit:void"]
+status = "partial"
+python = ["peffect.exit:void"]
+evidence = ["tests/test_cause_exit_parity.py::test_cause_and_exit_match_the_pinned_vendor", "typetests/cause_exit.py"]
+note = "Synchronous data-first path compared with pinned vendor. Dual forms, brand/annotation protocols and Python representation differences remain open; no full-row parity claim."
+
+[rows."Cause:map"]
+status = "partial"
+python = ["peffect.cause:map"]
+evidence = ["tests/test_cause_exit_metadata.py", "typetests/cause_exit_metadata.py"]
+note = "Cause queries and mapping compared with pinned vendor; reason annotations, Python equality and call-form adaptations remain open. Typed data-first/data-last forms and metadata preservation are covered. Payload-keyed carryover remains open."
+
+[rows."Cause:hasFails"]
+status = "partial"
+python = ["peffect.cause:Cause.has_fails"]
+evidence = ["tests/test_cause_exit_parity.py::test_cause_and_exit_match_the_pinned_vendor", "typetests/cause_exit.py"]
+note = "Cause queries and mapping compared with pinned vendor; reason annotations, Python equality and call-form adaptations remain open."
+
+[rows."Cause:hasDies"]
+status = "partial"
+python = ["peffect.cause:Cause.has_dies"]
+evidence = ["tests/test_cause_exit_parity.py::test_cause_and_exit_match_the_pinned_vendor", "typetests/cause_exit.py"]
+note = "Cause queries and mapping compared with pinned vendor; reason annotations, Python equality and call-form adaptations remain open."
+
+[rows."Cause:findFail"]
+status = "partial"
+python = ["peffect.cause:Cause.find_fail"]
+evidence = ["tests/test_cause_exit_parity.py::test_cause_and_exit_match_the_pinned_vendor", "typetests/cause_exit.py"]
+note = "Cause queries and mapping compared with pinned vendor; reason annotations, Python equality and call-form adaptations remain open."
+
+[rows."Cause:findError"]
+status = "partial"
+python = ["peffect.cause:Cause.find_error"]
+evidence = ["tests/test_cause_exit_parity.py::test_cause_and_exit_match_the_pinned_vendor", "typetests/cause_exit.py"]
+note = "Cause queries and mapping compared with pinned vendor; reason annotations, Python equality and call-form adaptations remain open."
+
+[rows."Cause:findErrorOption"]
+status = "partial"
+python = ["peffect.cause:Cause.find_error_option"]
+evidence = ["tests/test_cause_exit_parity.py::test_cause_and_exit_match_the_pinned_vendor", "typetests/cause_exit.py"]
+note = "Cause queries and mapping compared with pinned vendor; reason annotations, Python equality and call-form adaptations remain open."
+
+[rows."Cause:findDie"]
+status = "partial"
+python = ["peffect.cause:Cause.find_die"]
+evidence = ["tests/test_cause_exit_parity.py::test_cause_and_exit_match_the_pinned_vendor", "typetests/cause_exit.py"]
+note = "Cause queries and mapping compared with pinned vendor; reason annotations, Python equality and call-form adaptations remain open."
+
+[rows."Cause:findDefect"]
+status = "partial"
+python = ["peffect.cause:Cause.find_defect"]
+evidence = ["tests/test_cause_exit_parity.py::test_cause_and_exit_match_the_pinned_vendor", "typetests/cause_exit.py"]
+note = "Cause queries and mapping compared with pinned vendor; reason annotations, Python equality and call-form adaptations remain open."
+
+[rows."Cause:findInterrupt"]
+status = "partial"
+python = ["peffect.cause:Cause.find_interrupt"]
+evidence = ["tests/test_cause_exit_parity.py::test_cause_and_exit_match_the_pinned_vendor", "typetests/cause_exit.py"]
+note = "Cause queries and mapping compared with pinned vendor; reason annotations, Python equality and call-form adaptations remain open."
+
+[rows."Cause:interruptors"]
+status = "partial"
+python = ["peffect.cause:Cause.interruptors"]
+evidence = ["tests/test_cause_exit_parity.py::test_cause_and_exit_match_the_pinned_vendor", "typetests/cause_exit.py"]
+note = "Cause queries and mapping compared with pinned vendor; reason annotations, Python equality and call-form adaptations remain open. Python sets establish membership only; upstream first-seen iteration order is not preserved."
+
+[rows."Cause:filterInterruptors"]
+status = "partial"
+python = ["peffect.cause:Cause.filter_interruptors"]
+evidence = ["tests/test_cause_exit_parity.py::test_cause_and_exit_match_the_pinned_vendor", "typetests/cause_exit.py"]
+note = "Cause queries and mapping compared with pinned vendor; reason annotations, Python equality and call-form adaptations remain open. Python sets establish membership only; upstream first-seen iteration order is not preserved."
+
+[rows."Cause:die"]
+status = "partial"
+python = ["peffect.cause:Cause.die"]
+evidence = ["tests/test_cause_exit_parity.py::test_cause_and_exit_match_the_pinned_vendor", "typetests/cause_exit.py"]
+note = "Cause queries and mapping compared with pinned vendor; reason annotations, Python equality and call-form adaptations remain open."
+
+[rows."Cause:isReason"]
+status = "partial"
+python = ["peffect.cause:is_reason"]
+evidence = ["tests/test_cause_exit_parity.py::test_cause_and_exit_match_the_pinned_vendor", "typetests/cause_exit.py"]
+note = "Class-based Python guards compared with vendor cases; symbol-brand and structural lookalike behavior remains an adaptation."
+
+[rows."Cause:isFailReason"]
+status = "partial"
+python = ["peffect.cause:is_fail_reason"]
+evidence = ["tests/test_cause_exit_parity.py::test_cause_and_exit_match_the_pinned_vendor", "typetests/cause_exit.py"]
+note = "Class-based Python guards compared with vendor cases; symbol-brand and structural lookalike behavior remains an adaptation."
+
+[rows."Cause:isDieReason"]
+status = "partial"
+python = ["peffect.cause:is_die_reason"]
+evidence = ["tests/test_cause_exit_parity.py::test_cause_and_exit_match_the_pinned_vendor", "typetests/cause_exit.py"]
+note = "Class-based Python guards compared with vendor cases; symbol-brand and structural lookalike behavior remains an adaptation."
+
+[rows."Cause:isInterruptReason"]
+status = "partial"
+python = ["peffect.cause:is_interrupt_reason"]
+evidence = ["tests/test_cause_exit_parity.py::test_cause_and_exit_match_the_pinned_vendor", "typetests/cause_exit.py"]
+note = "Class-based Python guards compared with vendor cases; symbol-brand and structural lookalike behavior remains an adaptation."
+
+[rows."Cause:isCause"]
+status = "partial"
+python = ["peffect.cause:is_cause"]
+evidence = ["tests/test_cause_exit_parity.py::test_cause_and_exit_match_the_pinned_vendor", "typetests/cause_exit.py"]
+note = "Class-based Python guards compared with vendor cases; symbol-brand and structural lookalike behavior remains an adaptation."
+
+[rows."Cause:combine"]
+status = "partial"
+python = ["peffect.cause:combine"]
+evidence = ["tests/test_cause_exit_metadata.py", "typetests/cause_exit_metadata.py"]
+note = "Deduplicates both inputs in order and preserves empty-side identity. Python reason equality and missing annotations remain open. Typed data-first/data-last forms and metadata preservation are covered. Payload-keyed carryover remains open."
+
+[rows."Effect:catchIf"]
+status = "partial"
+python = ["peffect.core:catch_if"]
+evidence = ["tests/test_core_call_forms.py", "typetests/core_call_forms.py", "tests/test_effect_composition_parity.py"]
+note = "Runtime method and data-last forms are compared with the pinned vendor. Curried inputs require nominal Effect values; structural lookalikes are rejected. Broad prebound callbacks can widen E while A and R stay exact; data-first calls preserve the tested source error type. This inference gap remains open, not accepted as full overload parity. Filtered recovery retains source E because unmatched failures can survive; Python class dispatch remains an adaptation."
+
+[rows."Effect:catchTags"]
+status = "partial"
+python = ["peffect.core:catch_tags"]
+evidence = ["tests/test_core_call_forms.py", "typetests/core_call_forms.py", "tests/test_effect_composition_parity.py"]
+note = "Runtime method and data-last forms are compared with the pinned vendor. Curried inputs require nominal Effect values; structural lookalikes are rejected. Broad prebound callbacks can widen E while A and R stay exact; data-first calls preserve the tested source error type. This inference gap remains open, not accepted as full overload parity. Filtered recovery retains source E because unmatched failures can survive; Python class dispatch remains an adaptation."
+
+[rows."Effect:die"]
+status = "partial"
+python = ["peffect.core:die"]
+evidence = ["tests/test_effect_composition_parity.py::test_reference_scenarios_match_python", "typetests/effect_composition.py"]
+note = "Arbitrary defect payload identity tested through run_exit; stack annotations and remaining overload audit stay open."
+
+[rows."Effect:context"]
+status = "partial"
+python = ["peffect.context:context"]
+evidence = ["tests/test_context_scope_core_parity.py", "typetests/context_scope_core.py"]
+note = "Immutable snapshot has Context[Never], claiming no service membership. Tag.capture_context checks a stored key but likewise claims no result membership: generic type[T] may denote a union."
+
+[rows."Effect:contextWith"]
+status = "partial"
+python = ["peffect.context:context_with"]
+evidence = ["tests/test_context_scope_core_parity.py", "typetests/context_scope_core.py"]
+note = "Effectful callback receives an immutable Context[Never] snapshot and preserves its channels."
+
+[rows."Context:add"]
+status = "partial"
+python = ["peffect.context:Tag.add_to"]
+evidence = ["tests/test_context_scope_core_parity.py", "typetests/context_scope_core.py"]
+note = "Adds a runtime entry but preserves only input membership. A generic union tag cannot prove all members were added. Raw Tag.context now returns Context[Never]; registered TagBinding declarations supply concrete membership. The binding API is a Python adaptation with resolved monomorphic service restrictions."
+
+[rows."Context:merge"]
+status = "partial"
+python = ["peffect.context:Context.merge"]
+evidence = ["tests/test_context_scope_core_parity.py", "typetests/context_scope_core.py"]
+note = "Named method delegates to immutable right-biased merge. Upstream dual calling forms remain open."
+
+[rows."Scope:use"]
+status = "partial"
+python = ["peffect.scope:use_scope"]
+evidence = ["tests/test_core_call_forms.py", "tests/test_context_scope_core_parity.py", "typetests/core_call_forms.py"]
+note = "Both argument orders and data-last form share restoration-before-close behavior. Python Closeable and module-function mapping remain adaptations; no complete Scope protocol claim."
+
+[rows."Effect:all"]
+status = "partial"
+python = ["peffect.fiber:all"]
+evidence = ["tests/test_fiber_core_parity.py", "typetests/fiber_core.py"]
+note = "Iterable and mapping collection, bounded concurrency, discard and result mode compared with pinned vendor. Exact heterogeneous tuple/record typing, all upstream options and call forms are not established. Intentional upstream bug correction: bounded reentrant traversal reserves admission and cannot execute an item twice or publish success over its failure."
+
+[rows."Effect:forEach"]
+status = "partial"
+python = ["peffect.fiber:for_each"]
+evidence = ["tests/test_fiber_core_parity.py", "typetests/fiber_core.py"]
+note = "Ordered collection and discard without output retention tested with cancellation and sibling cleanup. Full overload and option parity remains open. Intentional upstream bug correction: bounded reentrant traversal reserves admission and cannot execute an item twice or publish success over its failure."
+
+[rows."Fiber:joinAll"]
+status = "partial"
+python = ["peffect.fiber:join_all"]
+evidence = ["tests/test_fiber_core_parity.py", "typetests/fiber_core.py"]
+note = "Pinned ordering, observer detachment and explicit interruption cleanup tested. Python integer interruptor and calling-form adaptations remain open."
+
+[rows."Fiber:interruptAs"]
+status = "partial"
+python = ["peffect.fiber:interrupt_as"]
+evidence = ["tests/test_fiber_core_parity.py", "typetests/fiber_core.py"]
+note = "Pinned ordering, observer detachment and explicit interruption cleanup tested. Python integer interruptor and calling-form adaptations remain open."
+
+[rows."Fiber:interruptAllAs"]
+status = "partial"
+python = ["peffect.fiber:interrupt_all_as"]
+evidence = ["tests/test_fiber_core_parity.py", "typetests/fiber_core.py"]
+note = "Pinned ordering, observer detachment and explicit interruption cleanup tested. Python integer interruptor and calling-form adaptations remain open."
+
+[rows."Effect:runCallback"]
+status = "partial"
+python = ["peffect.fiber:run_callback"]
+evidence = ["tests/test_fiber_core_parity.py", "typetests/fiber_core.py"]
+note = "Root options and callback ordering tested. Python task cancellation replaces AbortSignal; complete option/annotation parity is not claimed."
+
+[rows."Effect:runFork"]
+status = "partial"
+python = ["peffect.fiber:run_fork"]
+evidence = ["tests/test_fiber_core_parity.py", "typetests/fiber_core.py"]
+note = "Root options and callback ordering tested. Python task cancellation replaces AbortSignal; complete option/annotation parity is not claimed."
+
+[rows."Effect:runPromise"]
+status = "partial"
+python = ["peffect.fiber:run"]
+evidence = ["tests/test_fiber_core_parity.py", "typetests/fiber_core.py"]
+note = "Root options and callback ordering tested. Python task cancellation replaces AbortSignal; complete option/annotation parity is not claimed."
+
+[rows."Effect:runPromiseExit"]
+status = "partial"
+python = ["peffect.fiber:run_exit"]
+evidence = ["tests/test_fiber_core_parity.py", "typetests/fiber_core.py"]
+note = "Root options and callback ordering tested. Python task cancellation replaces AbortSignal; complete option/annotation parity is not claimed."
+
+[rows."Effect:runSync"]
+status = "partial"
+python = ["peffect.fiber:run_sync"]
+evidence = ["tests/test_fiber_core_parity.py", "typetests/fiber_core.py"]
+note = "Flushes the root dispatcher; a genuine park exposes a live fiber in AsyncFiberError. Caller owns completion or interruption, with helper methods handing off outside-loop work. Asyncio resource registration still needs an ambient loop; not full JS runtime equivalence."
+
+[rows."Effect:runSyncExit"]
+status = "partial"
+python = ["peffect.fiber:run_sync_exit"]
+evidence = ["tests/test_fiber_core_parity.py", "typetests/fiber_core.py"]
+note = "Flushes the root dispatcher; a genuine park exposes a live fiber in AsyncFiberError. Caller owns completion or interruption, with helper methods handing off outside-loop work. Asyncio resource registration still needs an ambient loop; not full JS runtime equivalence."
+
+[rows."Cause:AsyncFiberError"]
+status = "partial"
+python = ["peffect.fiber:AsyncFiberError"]
+evidence = ["tests/test_fiber_core_parity.py", "typetests/fiber_core.py"]
+note = "Python RuntimeError carries the live fiber plus async ownership-transfer helpers. Placement, type/brand and representation differ from upstream Cause."
+
+[rows."ManagedRuntime:ManagedRuntime#runCallback"]
+status = "partial"
+python = ["peffect.managed_runtime:ManagedRuntime.run_callback"]
+evidence = ["tests/test_fiber_core_parity.py", "typetests/fiber_core.py"]
+note = "Cold/warm managed runners preserve build errors and service provision; compared in focused lifecycle tests. Python runner and async-boundary adaptations remain open."
+
+[rows."ManagedRuntime:ManagedRuntime#runSync"]
+status = "partial"
+python = ["peffect.managed_runtime:ManagedRuntime.run_sync"]
+evidence = ["tests/test_fiber_core_parity.py", "typetests/fiber_core.py"]
+note = "Cold/warm managed runners preserve build errors and service provision; compared in focused lifecycle tests. Python runner and async-boundary adaptations remain open."
+
+[rows."ManagedRuntime:ManagedRuntime#runSyncExit"]
+status = "partial"
+python = ["peffect.managed_runtime:ManagedRuntime.run_sync_exit"]
+evidence = ["tests/test_fiber_core_parity.py", "typetests/fiber_core.py"]
+note = "Cold/warm managed runners preserve build errors and service provision; compared in focused lifecycle tests. Python runner and async-boundary adaptations remain open."
+
+[rows."Cause:annotate"]
+status = "partial"
+python = ["peffect.cause:annotate"]
+evidence = ["tests/test_cause_exit_metadata.py", "typetests/cause_exit_metadata.py"]
+note = "Immutable metadata, merge precedence, fresh reader wrappers and backing-map identity have pinned vendor coverage. Payload-keyed annotation carryover is absent; annotated pickle/deepcopy remains limited by mappingproxy. No complete metadata parity claim."
+
+[rows."Cause:annotations"]
+status = "partial"
+python = ["peffect.cause:annotations"]
+evidence = ["tests/test_cause_exit_metadata.py", "typetests/cause_exit_metadata.py"]
+note = "Immutable metadata, merge precedence, fresh reader wrappers and backing-map identity have pinned vendor coverage. Payload-keyed annotation carryover is absent; annotated pickle/deepcopy remains limited by mappingproxy. No complete metadata parity claim."
+
+[rows."Cause:reasonAnnotations"]
+status = "partial"
+python = ["peffect.cause:reason_annotations"]
+evidence = ["tests/test_cause_exit_metadata.py", "typetests/cause_exit_metadata.py"]
+note = "Immutable metadata, merge precedence, fresh reader wrappers and backing-map identity have pinned vendor coverage. Payload-keyed annotation carryover is absent; annotated pickle/deepcopy remains limited by mappingproxy. No complete metadata parity claim."
+
+[rows."Effect:fn"]
+status = "partial"
+python = ["peffect.core:fn"]
+evidence = ["tests/test_runtime_annotations.py", "typetests/runtime_annotations.py"]
+note = "Runtime frame and Context-first runner slice has live vendor, lifecycle and exact type coverage. Python task cancellation replaces AbortSignal; completed handles retain Context. Full tracing overloads, spans and payload-cache behavior remain open."
+
+[rows."Effect:runPromiseWith"]
+status = "partial"
+python = ["peffect.fiber:run_with"]
+evidence = ["tests/test_runtime_annotations.py", "typetests/runtime_annotations.py"]
+note = "Runtime frame and Context-first runner slice has live vendor, lifecycle and exact type coverage. Python task cancellation replaces AbortSignal; completed handles retain Context. Full tracing overloads, spans and payload-cache behavior remain open."
+
+[rows."Effect:runPromiseExitWith"]
+status = "partial"
+python = ["peffect.fiber:run_exit_with"]
+evidence = ["tests/test_runtime_annotations.py", "typetests/runtime_annotations.py"]
+note = "Runtime frame and Context-first runner slice has live vendor, lifecycle and exact type coverage. Python task cancellation replaces AbortSignal; completed handles retain Context. Full tracing overloads, spans and payload-cache behavior remain open."
+
+[rows."Effect:runSyncWith"]
+status = "partial"
+python = ["peffect.fiber:run_sync_with"]
+evidence = ["tests/test_runtime_annotations.py", "typetests/runtime_annotations.py"]
+note = "Runtime frame and Context-first runner slice has live vendor, lifecycle and exact type coverage. Python task cancellation replaces AbortSignal; completed handles retain Context. Full tracing overloads, spans and payload-cache behavior remain open."
+
+[rows."Effect:runSyncExitWith"]
+status = "partial"
+python = ["peffect.fiber:run_sync_exit_with"]
+evidence = ["tests/test_runtime_annotations.py", "typetests/runtime_annotations.py"]
+note = "Runtime frame and Context-first runner slice has live vendor, lifecycle and exact type coverage. Python task cancellation replaces AbortSignal; completed handles retain Context. Full tracing overloads, spans and payload-cache behavior remain open."
+
+[rows."Effect:runCallbackWith"]
+status = "partial"
+python = ["peffect.fiber:run_callback_with"]
+evidence = ["tests/test_runtime_annotations.py", "typetests/runtime_annotations.py"]
+note = "Runtime frame and Context-first runner slice has live vendor, lifecycle and exact type coverage. Python task cancellation replaces AbortSignal; completed handles retain Context. Full tracing overloads, spans and payload-cache behavior remain open."
+
+[rows."Cause:StackTrace"]
+status = "partial"
+python = ["peffect.scheduler:StackTrace"]
+evidence = ["tests/test_runtime_annotations.py"]
+note = "Typed Python tag carrying immutable StackFrame text and parent links. Target/requester precedence is compared with the pinned runtime; JavaScript stack formatting and full service/brand protocols are not equivalent."
+
+[rows."Cause:InterruptorStackTrace"]
+status = "partial"
+python = ["peffect.scheduler:InterruptorStackTrace"]
+evidence = ["tests/test_runtime_annotations.py"]
+note = "Typed Python tag carrying immutable StackFrame text and parent links. Target/requester precedence is compared with the pinned runtime; JavaScript stack formatting and full service/brand protocols are not equivalent."
+
+[rows."Effect:forkIn"]
+status = "partial"
+python = ["peffect.scope:fork_in"]
+evidence = ["tests/test_scope_call_forms.py", "typetests/scope_call_forms.py"]
+note = "Data-first and data-last forms share lifetime paths; pinned vendor traces cover closed scopes, start modes, masking, cleanup and identity. Python scope/service representation remains an adaptation; no full protocol parity claim."
+
+[rows."Effect:forkScoped"]
+status = "partial"
+python = ["peffect.scope:fork_scoped"]
+evidence = ["tests/test_scope_call_forms.py", "typetests/scope_call_forms.py"]
+note = "Data-first and data-last forms share lifetime paths; pinned vendor traces cover closed scopes, start modes, masking, cleanup and identity. Python scope/service representation remains an adaptation; no full protocol parity claim."
+
+[rows."Fiber:runIn"]
+status = "partial"
+python = ["peffect.scope:run_in"]
+evidence = ["tests/test_scope_call_forms.py", "typetests/scope_call_forms.py"]
+note = "Data-first and data-last forms share lifetime paths; pinned vendor traces cover closed scopes, start modes, masking, cleanup and identity. Python scope/service representation remains an adaptation; no full protocol parity claim."
+
+
+[rows."Effect:forkDetach"]
+status = "partial"
+python = ["peffect.fiber:fork_daemon"]
+evidence = ["tests/test_runtime_annotations.py", "typetests/runtime_annotations.py", "tests/test_fork_observer.py"]
+note = "Both forms require nominal Effect sources and reject incompatible observers. Data-first preserves exact A/E/R. Observer-first data-last can conservatively widen A/E to the callback accepted types; R remains exact. This inference gap is open, not an accepted adaptation. Callback failures and reporting failures are isolated; Python no-loop errors use asyncio logging."

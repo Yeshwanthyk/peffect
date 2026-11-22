@@ -9,7 +9,8 @@ from dataclasses import dataclass
 from peffect import (
     Reference,
     Tag,
-    catch_tag,
+    TagBinding,
+    catch_all,
     fail,
     fork,
     gen,
@@ -30,6 +31,9 @@ class NotFound(Exception):
 
 
 class Users(Tag[UserRepo], key="example/Users"): ...
+
+
+class UsersBinding(TagBinding[UserRepo, Users]): ...
 
 
 class Greeting(Reference[str], key="example/Greeting"):
@@ -55,9 +59,7 @@ def program():
     # an override applies inside provide and is put back after it, even when the inside fails
     shout = provide(Greeting.context("HEY"))
     lines.append((yield from shout(greet(1))))
-    lines.append(
-        (yield from shout(greet(7)).pipe(catch_tag(NotFound, lambda e: succeed(f"no {e.user_id}"))))
-    )
+    lines.append((yield from shout(greet(7)).pipe(catch_all(lambda e: succeed(f"no {e.user_id}")))))
     lines.append((yield from greet(1)))
     # a forked fiber sees the services of the fiber that forked it
     child = yield from fork(greet(2))
@@ -67,8 +69,8 @@ def program():
 
 async def main() -> None:
     repo = UserRepo({1: "ada", 2: "grace"})
-    safe = program().pipe(catch_tag(NotFound, lambda e: succeed([f"no {e.user_id}"])))
-    lines = await run(provide(Users.context(repo))(safe))
+    safe = program().pipe(catch_all(lambda e: succeed([f"no {e.user_id}"])))
+    lines = await run(provide(UsersBinding.context(repo))(safe))
     for line in lines:
         print(line)
     assert lines == ["hello, ada", "HEY, ada", "no 7", "hello, ada", "hello, grace"], lines

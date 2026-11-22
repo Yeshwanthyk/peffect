@@ -12,7 +12,7 @@ from dataclasses import dataclass
 
 from peffect import (
     Failure,
-    catch_tag,
+    catch_all,
     ensuring,
     fail,
     fork,
@@ -44,7 +44,7 @@ def find_user(user_id: int):
 
 @gen
 def greet(user_id: int):
-    name = yield from find_user(user_id).pipe(catch_tag(NotFound, lambda e: succeed("stranger")))
+    name = yield from find_user(user_id).pipe(catch_all(lambda e: succeed("stranger")))
     return f"hello, {name}"
 
 

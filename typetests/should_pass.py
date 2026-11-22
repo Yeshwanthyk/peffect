@@ -29,6 +29,7 @@ from peffect import (
     Scope,
     ScopeService,
     Tag,
+    TagBinding,
     TimeoutError,
     acquire_release,
     acquire_use_release,
@@ -107,10 +108,12 @@ def both(uid: int):
 
 assert_type(both(1), Effect[str, NotFound | Timeout, Never])
 
-# catch_tag removes exactly the caught class
-assert_type(both(1).pipe(catch_tag(NotFound, lambda _: succeed(""))), Effect[str, Timeout, Never])
+# catch_tag retains source E because later reasons can survive a first-reason miss.
 assert_type(
-    find(1).pipe(catch_tag(NotFound, lambda _: succeed(0))), Effect[str | int, Never, Never]
+    both(1).pipe(catch_tag(NotFound, lambda _: succeed(""))), Effect[str, NotFound | Timeout, Never]
+)
+assert_type(
+    find(1).pipe(catch_tag(NotFound, lambda _: succeed(0))), Effect[str | int, NotFound, Never]
 )
 
 # methods see the precise error type; pipeables clear E entirely
@@ -165,10 +168,19 @@ class Logger: ...
 class Users(Tag[Repo], key="typetests/Users"): ...
 
 
+class UsersBinding(TagBinding[Repo, Users]): ...
+
+
 class Log(Tag[Logger], key="typetests/Log"): ...
 
 
+class LogBinding(TagBinding[Logger, Log]): ...
+
+
 class Db(Tag[int], key="typetests/Db"): ...
+
+
+class DbBinding(TagBinding[int, Db]): ...
 
 
 class Level(Reference[str], key="typetests/Level"):
@@ -188,17 +200,17 @@ def needs_two():
 
 Pair = tuple[Repo, Logger]
 assert_type(needs_two(), Effect[Pair, Never, Users | Log])
-one_left = provide(Users.context(Repo()))(needs_two())
+one_left = provide(UsersBinding.context(Repo()))(needs_two())
 assert_type(one_left, Effect[Pair, Never, Log])  # partial
-assert_type(provide(Log.context(Logger()))(one_left), Effect[Pair, Never, Never])  # 2 -> 1 -> 0
-full = Users.context(Repo()) | Log.context(Logger())
+assert_type(provide(LogBinding.context(Logger()))(one_left), Effect[Pair, Never, Never])
+full = UsersBinding.context(Repo()) | LogBinding.context(Logger())
 assert_type(full, Context[Users | Log])
 assert_type(Users.key, str)  # the key string is the runtime identity
 assert_type(full.services, Mapping[str, Any])
 assert_type(Context.empty() | full, Context[Users | Log])  # empty adds no tag
 assert_type(provide(full)(needs_two()), Effect[Pair, Never, Never])  # full
-assert_type(provide(full | Db.context(1))(needs_two()), Effect[Pair, Never, Never])  # more
-overlap = Users.context(Repo()) | Db.context(1)
+assert_type(provide(full | DbBinding.context(1))(needs_two()), Effect[Pair, Never, Never])  # more
+overlap = UsersBinding.context(Repo()) | DbBinding.context(1)
 assert_type(provide(overlap)(needs_two()), Effect[Pair, Never, Log])  # overlap keeps Log
 assert_type(provide(Level.context("debug"))(needs_two()), Effect[Pair, Never, Users | Log])
 assert_type(Level().use(), Effect[str, Never, Never])
@@ -206,11 +218,11 @@ assert_type(Level().use(), Effect[str, Never, Never])
 
 # a requirement Python can't subtract from (a bare type variable) is kept, not dropped
 def keeps[R](eff: Effect[int, Never, R]) -> Effect[int, Never, R]:
-    return provide(Users.context(Repo()))(eff)
+    return provide(UsersBinding.context(Repo()))(eff)
 
 
 def subtracts[R](eff: Effect[int, Never, Users | R]) -> Effect[int, Never, R]:
-    return provide(Users.context(Repo()))(eff)
+    return provide(UsersBinding.context(Repo()))(eff)
 
 
 # Clock: a Reference, so reading it adds nothing to R; clock_with keeps f's E and R
@@ -271,7 +283,7 @@ assert_type(scoped(resource), Effect[Repo, Never, Users | Log])
 assert_type(provide(full)(scoped(resource)), Effect[Repo, Never, Never])
 registered = add_finalizer(lambda _ex: Log().use().as_(None))
 assert_type(registered, Effect[None, Never, Log | Scope])
-assert_type(provide(Log.context(Logger()))(scoped(registered)), Effect[None, Never, Never])
+assert_type(provide(LogBinding.context(Logger()))(scoped(registered)), Effect[None, Never, Never])
 assert_type(
     acquire_release(find(1), lambda _name, _ex: succeed(None)),
     Effect[str, NotFound, Scope],
@@ -376,14 +388,16 @@ def layer_types(
     mm: MemoMap,
     scope: ScopeService,
 ) -> None:
-    assert_type(Layer.succeed(Users, repo), Layer[Users, Never, Never])
-    assert_type(Layer.effect(Db, slow()), Layer[Db, Timeout, Never])
+    assert_type(Layer.succeed(UsersBinding, repo), Layer[Users, Never, Never])
+    assert_type(Layer.effect(DbBinding, slow()), Layer[Db, Timeout, Never])
     assert_type(
-        Layer.effect(Db, acquire_release(slow(), lambda _n, _ex: sync(lambda: None))),
+        Layer.effect(DbBinding, acquire_release(slow(), lambda _n, _ex: sync(lambda: None))),
         Layer[Db, Timeout, Never],
     )
-    assert_type(Layer.effect(Users, Db().use().as_(repo)), Layer[Users, Never, Db])
-    assert_type(Layer.effect_context(sync(lambda: Users.context(repo))), Layer[Users, Never, Never])
+    assert_type(Layer.effect(UsersBinding, Db().use().as_(repo)), Layer[Users, Never, Db])
+    assert_type(
+        Layer.effect_context(sync(lambda: UsersBinding.context(repo))), Layer[Users, Never, Never]
+    )
     assert_type(Layer.effect_discard(slow()), Layer[Never, Timeout, Never])
     assert_type(users_from_db.pipe(Layer.provide(db)), Layer[Users, NotFound | Timeout, Never])
     assert_type(needs_db_log.pipe(Layer.provide(db)), Layer[Users, NotFound | Timeout, Log])
@@ -457,7 +471,7 @@ def parity_application_types() -> None:
     )
     assert_type(parity.greet_or_guest(req), Effect[str, Never, parity.Greeter])
     replacement = Layer.succeed(
-        parity.Users, parity.UsersService(lambda uid: succeed(parity.User(uid, "test-user")))
+        parity.UsersBinding, parity.UsersService(lambda uid: succeed(parity.User(uid, "test-user")))
     )
     assert_type(
         parity.handle(
@@ -488,7 +502,7 @@ def lifecycle_types() -> None:
     assert_type(root, Fiber[int, Never])
     assert_type(run_in(root, owner), Fiber[int, Never])
     assert_type(fork_in(Users().use(), owner), Effect[Fiber[Repo, Never], Never, Users])
-    runner = run_fork_with(Users.context(Repo()))
+    runner = run_fork_with(UsersBinding.context(Repo()))
     assert_type(runner(Users().use()), Fiber[Repo, Never])
     assert_type(runner(succeed(1)), Fiber[int, Never])
 
@@ -496,7 +510,7 @@ def lifecycle_types() -> None:
 async def managed_runtime_types(
     both: ManagedRuntime[Users | Log, KeyError], narrow_error: ManagedRuntime[Users, KeyError]
 ) -> None:
-    rt = ManagedRuntime.make(Layer.succeed(Users, Repo()))
+    rt = ManagedRuntime.make(Layer.succeed(UsersBinding, Repo()))
     assert_type(rt, ManagedRuntime[Users, Never])
     assert_type(rt.run_fork(Users().use()), Fiber[Repo, Never])
     assert_type(rt.run_fork(succeed(1)), Fiber[int, Never])
@@ -856,3 +870,9 @@ def queue_payload_completion(q: Queue[int, Done[str | int] | str]):
 def queue_batch_input_type(writer: Enqueue[object, str]):
     assert_type(writer.offer_all([1, 2]), Effect[list[object], Never, Never])
     assert_type(writer.offer_all_unsafe([1, 2]), list[object])
+
+
+def queue_done_only_producer(q: Queue[int, Done]):
+    assert_type(q.end(), Effect[bool, Never, Never])
+    assert_type(q.end_unsafe(), bool)
+    assert_type(q.into(succeed(1)), Effect[bool, Never, Never])
